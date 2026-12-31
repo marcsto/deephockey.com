@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Open-Sourcing DeepHockeyVision: NHL Optical Tracking from Broadcast Video - Deep Hockey</title>
+    <meta name="description" content="After more than five and a half years of work—from early template matching in 2021 to a nine-model deep-learning pipeline—I’m open-sourcing DeepHockeyVision, its trained weights, and tracking data from 77 NHL games.">
+    <link rel="canonical" href="https://www.deephockey.com/articles/open-sourcing-deephockeyvision.html">
+    <meta property="og:site_name" content="Deep Hockey">
+    <meta property="og:type" content="article">
+    <meta property="article:published_time" content="2026-12-31">
+    <meta property="og:title" content="Open-Sourcing DeepHockeyVision: NHL Optical Tracking from Broadcast Video">
+    <meta property="og:description" content="Explore player and puck tracking from 77 NHL games, including puck height in 32 games. Download the inference code and nine trained models.">
+    <meta property="og:url" content="https://www.deephockey.com/articles/open-sourcing-deephockeyvision.html">
+    <meta property="og:image" content="https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="720">
+    <meta property="og:image:alt" content="DeepHockeyVision full pipeline output tracking Nick Suzuki's cross-ice pass to Cole Caufield's one-timer goal, with 2D rink radar and 3D puck altitude.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Open-Sourcing DeepHockeyVision: NHL Optical Tracking from Broadcast Video">
+    <meta name="twitter:description" content="Explore player and puck tracking from 77 NHL games, including puck height in 32 games. Download the inference code and nine trained models.">
+    <meta name="twitter:image" content="https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg">
+    <meta name="twitter:image:alt" content="DeepHockeyVision full pipeline output tracking Nick Suzuki's cross-ice pass to Cole Caufield's one-timer goal, with 2D rink radar and 3D puck altitude.">
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/styles.css">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Open-Sourcing DeepHockeyVision: NHL Optical Tracking from Broadcast Video","datePublished":"2026-12-31","dateModified":"2026-12-31","description":"After more than five and a half years of work—from early template matching in 2021 to a nine-model deep-learning pipeline—I’m open-sourcing DeepHockeyVision, its trained weights, and tracking data from 77 NHL games.","image":"https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg","author":{"@type":"Person","name":"Marc Stogaitis","url":"https://www.deephockey.com/about.html"},"publisher":{"@type":"Organization","name":"Deep Hockey","url":"https://www.deephockey.com/"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://www.deephockey.com/articles/open-sourcing-deephockeyvision.html"}}</script>
+    <style>
+        .dhv-story .article-deck { color: #b9cce3; font-size: 1.2rem; line-height: 1.65; max-width: 44rem; margin: 0 auto 1.25rem; }
+        .dhv-story { overflow-wrap: anywhere; }
+        @media (max-width: 540px) {
+            .dhv-story .article-title { font-size: min(7.8vw, 2.2rem); }
+        }
+        .dhv-story .article-content a { color: #93c5fd; text-decoration: underline; text-underline-offset: .2em; }
+        .dhv-story .article-content a:hover { color: #dbeafe; }
+        .dhv-story .article-content h2 { line-height: 1.3; display: block; }
+        .dhv-story .article-content h3 { line-height: 1.35; }
+        .dhv-story figure { margin: 2rem 0; }
+        .dhv-story figure img { display: block; margin: 0; }
+        .dhv-story figcaption { margin-top: .85rem; line-height: 1.6; }
+        .dhv-story .highlight-stat p:last-child { margin-bottom: 0; }
+
+        .dhv-video-wrap {
+            margin: 1.75rem 0 1.25rem;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            background: #0b1120;
+            border: 1px solid rgba(96, 165, 250, 0.28);
+            box-shadow: 0 20px 30px -10px rgba(0, 0, 0, 0.45);
+        }
+        .dhv-video-wrap video {
+            display: block;
+            width: 100%;
+            height: auto;
+            background: #000;
+        }
+        .dhv-video-caption {
+            text-align: center;
+            color: #9CA3AF;
+            font-size: 0.9rem;
+            font-style: italic;
+            margin: 0.75rem 0 1.75rem;
+        }
+
+        .dhv-cta-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            justify-content: center;
+            margin: 1.5rem 0 2.5rem;
+        }
+        .dhv-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0.7rem 1.15rem;
+            border-radius: 0.5rem;
+            font-size: 0.95rem;
+            font-weight: 600;
+            text-decoration: none !important;
+            transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .dhv-btn:hover { transform: translateY(-1px); }
+        .dhv-btn-primary {
+            background: #2563EB;
+            color: #FFFFFF !important;
+            border: 1px solid #3B82F6;
+        }
+        .dhv-btn-primary:hover { background: #1D4ED8; }
+        .dhv-btn-secondary {
+            background: #1F2937;
+            color: #E5E7EB !important;
+            border: 1px solid rgba(96, 165, 250, 0.35);
+        }
+        .dhv-btn-secondary:hover { background: #293548; border-color: #60A5FA; }
+        .dhv-btn-yt {
+            background: #DC2626;
+            color: #FFFFFF !important;
+            border: 1px solid #EF4444;
+        }
+        .dhv-btn-yt:hover { background: #B91C1C; }
+
+        .dhv-two-up {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 1.25rem;
+            margin: 2rem 0;
+        }
+        .dhv-two-up figure { margin: 0; }
+        @media (min-width: 700px) {
+            .dhv-two-up { grid-template-columns: 1fr 1fr; }
+        }
+
+        .dhv-table-wrap { overflow-x: auto; margin: 2rem 0; }
+        .dhv-table { border-collapse: collapse; width: 100%; font-size: .95rem; line-height: 1.5; }
+        .dhv-table caption { text-align: left; color: #b9cce3; padding-bottom: .8rem; }
+        .dhv-table th, .dhv-table td { padding: .8rem; border-bottom: 1px solid #344155; text-align: left; vertical-align: top; }
+        .dhv-table thead { color: #e3f3ff; background: #1b2a3c; }
+        .dhv-table tbody th { color: #fff; font-weight: 600; white-space: nowrap; }
+
+        .dhv-code {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 0.5rem;
+            padding: 1rem 1.2rem;
+            overflow-x: auto;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.88rem;
+            line-height: 1.6;
+            color: #e2e8f0;
+            margin: 1.25rem 0 1.75rem;
+        }
+        .dhv-story code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.9em;
+            background: rgba(30, 41, 59, 0.85);
+            padding: 0.12em 0.38em;
+            border-radius: 0.25rem;
+            color: #e2e8f0;
+        }
+        .dhv-story pre code {
+            background: none;
+            padding: 0;
+            font-size: inherit;
+        }
+
+        .dhv-yt-callout {
+            background: linear-gradient(145deg, rgba(127, 29, 29, 0.28) 0%, rgba(31, 41, 55, 0.92) 65%);
+            border: 1px solid rgba(239, 68, 68, 0.38);
+            border-left: 4px solid #EF4444;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            margin: 2.25rem 0;
+        }
+        .dhv-yt-callout h3 {
+            color: #FCA5A5 !important;
+            margin: 0 0 0.75rem 0 !important;
+            font-size: 1.3rem !important;
+        }
+        .dhv-yt-callout p:last-of-type { margin-bottom: 1.15rem; }
+        .dhv-yt-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            align-items: center;
+        }
+
+        .dhv-footnote { color: #9ca3af; font-size: .875rem; line-height: 1.65; }
+
+        @media (max-width: 520px) {
+            .dhv-table { font-size: .82rem; }
+            .dhv-table th, .dhv-table td { padding: .6rem .4rem; }
+            .dhv-table tbody th { white-space: normal; }
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="app-container">
+        <header id="main-header" class="site-header"></header>
+        <main class="main-content">
+            <div class="article-container dhv-story">
+                <a href="../index.html" class="back-link">← Back to Articles</a>
+                <article>
+                    <header class="article-header">
+                        <h1 class="article-title">Open-Sourcing DeepHockeyVision</h1>
+                        <p class="article-deck">NHL optical tracking from regular broadcast video—player positions, identities, 3D puck trajectories, passes, and possession—free and open source for the hockey community.</p>
+                        <div class="article-meta">Marc Stogaitis · December 31, 2026</div>
+                    </header>
+
+                    <div class="article-content">
+                        <div class="dhv-video-wrap">
+                            <video controls playsinline preload="metadata" poster="images/deephockeyvision/launch-showcase-poster.jpg" aria-label="45-second walkthrough of the DeepHockeyVision pipeline tracking Nick Suzuki to Cole Caufield from NHL broadcast video">
+                                <source src="images/deephockeyvision/deephockeyvision-launch-showcase.mp4" type="video/mp4">
+                                <a href="images/deephockeyvision/deephockeyvision-launch-showcase.mp4">Watch the 45-second DeepHockeyVision showcase video</a>.
+                            </video>
+                        </div>
+                        <p class="dhv-video-caption">45-second walkthrough: broadcast video → solved 3D camera &amp; rink wireframe → skater GroundPoint &amp; identity → hidden-puck belief &amp; 3D airborne trajectory → pure video-free tactical data.</p>
+
+                        <div class="dhv-cta-row">
+                            <a href="../dataset/" class="dhv-btn dhv-btn-primary">Explore the 77-Game Dataset</a>
+                            <a href="../metrics/" class="dhv-btn dhv-btn-secondary">Accuracy &amp; Benchmarks</a>
+                            <a href="https://github.com/marcsto/deephockeyvision" class="dhv-btn dhv-btn-secondary">Code on GitHub</a>
+                            <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games" class="dhv-btn dhv-btn-secondary">Hugging Face Dataset</a>
+                        </div>
+
+                        <p>Today I’m open-sourcing <strong>DeepHockeyVision</strong>. You can download the full inference pipeline and weights for all nine custom models under <strong>Apache-2.0</strong>. I’m also sharing video-free tracking data from <strong>77 NHL games</strong> under <strong>CC BY 4.0</strong> on Hugging Face.</p>
+
+                        <p>If you’ve ever followed public hockey analytics, you know the wall everyone eventually hits. Public box scores and NHL play-by-play logs only give you discrete snapshots when a shot, hit, penalty, or faceoff happens. They tell you <em>who</em> shot the puck and roughly <em>where</em> they stood, while leaving out almost everything that actually created the chance: how the play entered the zone, where the players and goalie were positioned, who actually controlled the puck and for how long, whether a cross-ice pass forced the goalie to slide, or how quickly defenders closed down the lane.</p>
+
+                        <p>DeepHockeyVision uses the broadcast to estimate where the visible players and puck are on the ice. It matches players to the roster when it has enough evidence. From there I can measure possession time for each player and team, follow passes through traffic, and trace a shot back to the zone entry that set it up.</p>
+
+                        <figure>
+                            <img src="images/deephockeyvision/demo_video_to_rink.jpg" width="1600" height="680" class="article-image" loading="lazy" alt="Single-frame translation from an annotated NHL broadcast frame (PIT at MTL showing 3D rink lines and net, GroundPoint rings, player names, officials, and puck trail) into top-down 2D NHL rink coordinates in feet.">
+                            <figcaption class="article-image-caption">Exact single-frame translation: broadcast frame with 3D rink lines &amp; net, player names, officials, and puck trail (left) converted into top-down rink <code>(x_ft, y_ft)</code> coordinates (right).</figcaption>
+                        </figure>
+
+                        <h2>Over five and a half years in the making</h2>
+
+                        <p>This project has been quietly evolving on my machine for <strong>more than five and a half years</strong>—all the way back to <strong>June 2021</strong>. Back then, it looked nothing like today’s pipeline. My first prototype used classic computer vision: edge detection, color masks, and a custom Java/Python template matcher comparing broadcast frames against thousands of pre-rendered 3D rink views I generated in Unity.</p>
+
+                        <p>It worked just well enough to prove the idea was possible, and broke in just enough arenas, camera pans, and lighting conditions to show how much harder real hockey broadcasts are than they look. Over the years I kept chipping away at pieces of the puzzle—clock OCR, player/referee classification, shift matching—until <strong>June 2026</strong> (almost five years to the day after that very first commit), when I rebuilt the whole system from scratch around modern deep learning as DeepHockeyVision.</p>
+
+                        <p>A big reason I kept pushing on this was the hockey analysis I share on my <a href="https://www.youtube.com/@DeeperHockey/shorts">Deeper Hockey YouTube channel</a>. On the channel, I break down hockey strategy, defensive habits, and decision-making—both in long-form breakdowns and quick Shorts. Whenever I studied a concept on film, I kept running into the same frustration: watching a handful of clips gives you intuition, but it doesn’t tell you whether a pattern truly holds up across hundreds of NHL sequences. I wanted better tools to deeply understand the game and make sure the concepts I talk about are backed by real, frame-by-frame data.</p>
+
+                        <div class="highlight-stat">
+                            <p><strong>No video is ever hosted or shared.</strong> DeepHockeyVision distributes open-source code, model weights, and compact (~20 MB/game) video-free Parquet bundles containing only numerical coordinates, player IDs, and derived hockey events.</p>
+                        </div>
+
+                        <h2>How the pipeline turns broadcast video into tracking data</h2>
+
+                        <p>Before any vision model runs, a broadcast clock reader splits a recording into <strong>live-play segments</strong>—contiguous stretches from faceoff drop to whistle (typically 55–70 segments per game), automatically skipping commercials and intermissions while a camera guard filters out replays and close-ups. From there, nine custom models (about 441 MB total, staying under 5 GB of GPU memory per stage) reconstruct the game in four steps.</p>
+
+                        <h3>1. Solving the 3D broadcast camera</h3>
+
+                        <p>Before you can put a skater or puck on the ice in real-world feet, you have to know where the broadcast camera sits in the arena and exactly where it is pointing—pan, tilt, roll, and zoom—on every frame. <strong>DeepHockeyVision-Camera</strong> (an HRNet-W18 model trained across all 32 NHL arenas) segments seven rink markings directly on the broadcast image—blue lines, center line, circles, faceoff dots, creases, and the yellow kickplate—and pairs them with a 3D geometric solver to lock the camera to the rink.</p>
+
+                        <figure>
+                            <img src="images/deephockeyvision/demo_camera.jpg" width="1280" height="720" class="article-image" loading="lazy" alt="DeepHockeyVision-Camera segmenting rink markings on an NHL broadcast frame with the solved 2D camera field-of-view frustum in the corner.">
+                            <figcaption class="article-image-caption">Real pipeline output: rink-marking masks on the broadcast frame paired with the solved 3D camera field-of-view frustum (bottom right).</figcaption>
+                        </figure>
+
+                        <h3>2. Placing leaning skaters and naming every player</h3>
+
+                        <p>Once the camera geometry is known, we detect every person in the frame (RT-DETRv2-R50) and filter out referees, coaches, benches, and fans (<strong>HomeAwayRef</strong>). From there, two hockey-specific problems show up immediately:</p>
+
+                        <ul>
+                            <li><strong>Skater lean and parallax:</strong> A simple bounding box puts a leaning skater a couple of feet away from where they actually are on the ice. <strong>DeepHockeyVision-GroundPoint</strong> uses the skater’s crop plus 14 camera-geometry scalars to predict the exact ice contact point beneath their center of mass—bringing median position error down to <strong>6.0 inches</strong> (roughly half a skate blade).</li>
+                            <li><strong>Naming rookies, call-ups, and players facing away:</strong> We pair two complementary identity models with NHL shift charts. <strong>DeepHockeyVision-Players</strong> recognizes established skaters by posture, gear, and appearance even when their jersey number is turned away, while <strong>DeepHockeyVision-Numbers</strong> reads sweater digits (00–99) in a jersey-color-invariant way so rookies, call-ups, and newly traded players are still named accurately.</li>
+                        </ul>
+
+                        <figure>
+                            <img src="images/deephockeyvision/demo_players.jpg" width="1280" height="720" class="article-image" loading="lazy" alt="DeepHockeyVision player tracking on SJS at MTL showing GroundPoint ice-contact rings, skate trails, team separation, and dual identity lock cards on Cole Caufield (#13) and Nick Suzuki (#14).">
+                            <figcaption class="article-image-caption">Real pipeline output (SJS @ MTL): GroundPoint ice-contact rings, skate trails, team separation, and dual-model skater identification locking onto Cole Caufield #13 and Nick Suzuki #14 alongside NHL shift charts.</figcaption>
+                        </figure>
+
+                        <h3>3. Tracking a 3-inch puck—even when it disappears</h3>
+
+                        <p>The puck is by far the hardest part of hockey computer vision. A three-inch black disc moving at 90 mph vanishes behind boards, sticks, and scrums constantly—so no single detector can follow it alone. DeepHockeyVision solves this with three models working together:</p>
+
+                        <ul>
+                            <li><strong>DeepHockeyVision-Puck</strong> inspects three consecutive frames to detect the <em>visible</em> disc at 30 Hz—and deliberately abstains when it isn’t visible rather than hallucinating false hits.</li>
+                            <li><strong>DeepHockeyVision-PuckScene</strong> zooms out to the full frame when the puck is hidden, reading where skaters are converging and looking to build a spatial probability cloud on the ice.</li>
+                            <li><strong>DeepHockeyVision-EntityPuck</strong> is the spatio-temporal model that ties everything together: watching all tracked skaters, their stick and body motion, and the clues from both puck models over time to recover continuous 10 Hz puck position, single-camera <strong>3D airborne height (<code>z_ft</code>)</strong>, puck ownership, passes, pre-shot setups, and turnovers.</li>
+                        </ul>
+
+                        <div class="dhv-two-up">
+                            <figure>
+                                <img src="images/deephockeyvision/demo_puckscene.jpg" width="1280" height="720" class="article-image-no-margin" loading="lazy" alt="DeepHockeyVision-PuckScene occlusion belief heatmap highlighting where a hidden puck is likely located along the boards.">
+                                <figcaption class="article-image-caption"><strong>PuckScene:</strong> estimates a spatial belief cloud along the boards when the puck disappears inside a scrum.</figcaption>
+                            </figure>
+                            <figure>
+                                <img src="images/deephockeyvision/demo_entitypuck_3d.jpg" width="1280" height="720" class="article-image-no-margin" loading="lazy" alt="DeepHockeyVision-EntityPuck recovering a 3D airborne puck arc from a single broadcast camera.">
+                                <figcaption class="article-image-caption"><strong>EntityPuck:</strong> recovers single-camera 3D airborne puck trajectories (<code>z_ft</code>), passes, and ownership.</figcaption>
+                            </figure>
+                        </div>
+
+                        <h3>4. Turning trajectories into hockey events</h3>
+
+                        <p>Finally, <strong>DeepHockeyVision-Analytics</strong> combines continuous 10 Hz ownership, player coordinates, puck tracks, and clock sync into hockey-meaningful events and summaries—individual player and team possession time, controlled carries versus dump-in zone entries, zone exits, cross-ice royal-road passes, pre-shot pass geometry, defensive density, and goalie positioning—all exported into a clean Parquet bundle.</p>
+
+                        <figure>
+                            <img src="images/deephockeyvision/demo_analytics.jpg" width="1280" height="720" class="article-image" loading="lazy" alt="DeepHockeyVision full pipeline telemetry overlay showing possession, passes, zone entries, a 2D rink radar, and 3D puck height.">
+                            <figcaption class="article-image-caption">Putting every stage together: live possession, completed passes, controlled zone entries, 2D rink radar, and 3D puck altitude.</figcaption>
+                        </figure>
+
+                        <h2>How accurate is it?</h2>
+
+                        <p>Every stage is benchmarked against held-out tracking reference data and audited on full-game broadcasts. You can explore the full interactive benchmarks, stage-by-stage breakdowns, and six months of model evolution on the <a href="../metrics/">DeepHockeyVision Metrics page</a>.</p>
+
+                        <div class="dhv-table-wrap">
+                            <table class="dhv-table">
+                                <caption>Current pipeline accuracy across held-out benchmarks and full-game audits</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Metric</th>
+                                        <th scope="col">Performance</th>
+                                        <th scope="col">What It Means on the Ice</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <th scope="row">Player Ice Position</th>
+                                        <td><strong>6.0 in</strong> median (<code>7.1 in</code> full games · <code>12.8 in</code> p90)</td>
+                                        <td>Within roughly half a skate blade of true <code>(x, y)</code> ice coordinates.</td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Player Identification</th>
+                                        <td><strong>96.8%</strong> named (<code>0.0%</code> median wrong · <code>99.4%</code> team)</td>
+                                        <td>The system assigned a roster identity to most visible skaters. Some remain unidentified.</td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">30 Hz Tracked Puck</th>
+                                        <td><strong>70.7%</strong> within 2 ft (<code>89.6%</code> precision · <code>0.37%</code> &gt;10 ft)</td>
+                                        <td>The tracker can leave gaps when the puck disappears from view.</td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Continuous 10 Hz Puck</th>
+                                        <td><strong>89.4%</strong> within 6 ft (<code>96.4%</code> full games · <code>86.0%</code> hidden-only)</td>
+                                        <td>Stays within about a stick length of the play even through scrums and board occlusions.</td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Possession &amp; Ownership</th>
+                                        <td><strong>85.1%</strong> right-call (<code>90.4%</code> full games · <code>98.9%</code> control precision)</td>
+                                        <td>Reliably separates controlled carries, loose battles, and turnovers.</td>
+                                    </tr>
+                                    <tr>
+                                        <th scope="row">Passes &amp; Shot Setups</th>
+                                        <td><strong>83.1%</strong> Pre-Shot Pass F1 · <strong>76.1%</strong> All-Play Pass F1</td>
+                                        <td>Pinpoints passer, receiver, and release spot within ~1 ft median error.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <h2>Two ways to jump in today</h2>
+
+                        <h3>1. Explore the open dataset (no GPU, no video required)</h3>
+
+                        <p>If you just want to explore plays or analyze data right now, you don’t need a GPU or any video files. You can browse all <strong>77 seed games</strong> and stream 2D rink replays right in your browser in the <a href="../dataset/">Interactive Dataset Explorer</a>. You can also read the <a href="../games/">game reports</a>, compare <a href="../teams/">team reports</a>, or download compact (~18–25 MB) Parquet bundles directly from <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games">Hugging Face</a>.</p>
+
+                        <p>Of the 77 games, 76 passed the tracking accuracy checks. One scoreless game decided in a shootout has no regulation or overtime goals to check, so it is marked <strong>partial</strong>. The 32 games processed with the newer pipeline include estimates of puck height (<code>z_ft</code>). In the other 45, that field is empty.</p>
+
+                        <pre class="dhv-code"><code>git clone https://github.com/marcsto/deephockeyvision.git
+cd deephockeyvision
+pip install -e .
+
+# Download one verified game bundle (SHA-256 checked)
+deephockeyvision hub download --repo marcsto/deephockeyvision-games --game-id 2026020058 --out ./games
+
+# Launch the interactive browser rink viewer (no video needed)
+deephockeyvision view --bundle ./games/2026020058/runs/20261229_v060</code></pre>
+
+                        <p>Or query any game’s Parquet tables directly in Python (<code>players.parquet</code>, <code>puck.parquet</code>, <code>ownership.parquet</code>, <code>passes.parquet</code>, <code>shots.parquet</code>, <code>events.parquet</code>):</p>
+
+                        <pre class="dhv-code"><code>from pathlib import Path
+import pyarrow.parquet as pq
+
+run = Path("games/2026020058/runs/20261229_v060")
+shots = pq.read_table(run / "shots.parquet", filters=[("has_pre_shot_pass", "=", True)])
+print(shots.select(["shooter_id", "passer_id", "pass_origin_x_ft", "pass_origin_y_ft", "is_goal"]))</code></pre>
+
+                        <h3>2. Help build an open full-season NHL dataset</h3>
+
+                        <p>Processing an entire 1,312-game NHL season on one machine takes thousands of GPU hours—which is why DeepHockeyVision is designed around a shared community dataset. Anyone with an NVIDIA GPU (CUDA) or an Apple Silicon Mac (an M5 Pro runs a full game in ~4.5 hours) and local NHL recordings can run the pipeline, validate the video-free Parquet bundle, and submit it straight to Hugging Face as a Pull Request:</p>
+
+                        <p>Start with the <a href="https://github.com/marcsto/deephockeyvision/blob/main/docs/contributing-games.md">setup guide</a>. For a raw recording, install FFmpeg, the PyTorch build for your hardware, PaddlePaddle and the <code>clock</code> extra. Sign in with <code>hf auth login</code> before submitting.</p>
+
+                        <pre class="dhv-code"><code>deephockeyvision models --download
+deephockeyvision run --game-id &lt;NHL_GAME_ID&gt; --video &lt;recording.mp4&gt;
+deephockeyvision export --game-id &lt;NHL_GAME_ID&gt; --out ./games
+deephockeyvision hub submit --repo marcsto/deephockeyvision-games \
+  --bundle ./games/&lt;NHL_GAME_ID&gt;/runs/&lt;run_id&gt; --contributor &lt;your_handle&gt;</code></pre>
+
+                        <p>At launch, the community seed covers <strong>77 games across 30 NHL teams</strong> (36 from 2025–26 and 41 from 2026–27). Calgary and Seattle are the only two teams missing so far—so Flames and Kraken fans, consider that an open invitation to help get all 32 teams on the board.</p>
+
+                        <h2>What’s next: deeper hockey analysis backed by real data</h2>
+
+                        <p>Open-sourcing DeepHockeyVision is a milestone, not the finish line. On the engineering side, I’ll keep pushing tracking accuracy and runtime speed—and adding a game-ID-free mode so junior, college, European, and youth/rec hockey broadcasts can be tracked without NHL feeds.</p>
+
+                        <p>Just as importantly, I’m excited to put this data to work answering real hockey questions. I can check whether a pattern I spotted in one clip holds up across hundreds of plays, and show you the evidence behind the breakdown.</p>
+
+                        <div class="dhv-yt-callout">
+                            <h3>Watch the data-backed breakdowns on YouTube</h3>
+                            <p>If you want to see what this kind of tracking actually unlocks for understanding hockey, check out my <strong>Deeper Hockey</strong> YouTube channel. I post both in-depth long-form strategy breakdowns and quick Shorts covering hockey IQ, defensive habits, and the subtle details that decide games—and going forward, DeepHockeyVision data will be powering even more of those analyses. You can also follow project updates on X / Twitter at <a href="https://x.com/marcsto">@marcsto</a>.</p>
+                            <div class="dhv-yt-actions">
+                                <a href="https://www.youtube.com/@DeeperHockey/shorts" class="dhv-btn dhv-btn-yt">Watch Deeper Hockey Shorts →</a>
+                                <a href="https://www.youtube.com/@DeeperHockey" class="dhv-btn dhv-btn-secondary">Browse Full Videos &amp; Subscribe</a>
+                                <a href="https://x.com/marcsto" class="dhv-btn dhv-btn-secondary">Follow @marcsto on X</a>
+                            </div>
+                        </div>
+
+                        <h2>Links &amp; Resources</h2>
+
+                        <ul>
+                            <li><strong>GitHub Repository (Apache-2.0):</strong> <a href="https://github.com/marcsto/deephockeyvision">DeepHockeyVision on GitHub</a></li>
+                            <li><strong>Open Game Dataset (CC BY 4.0):</strong> <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games">Browse the games on Hugging Face</a></li>
+                            <li><strong>Model Weights (Apache-2.0):</strong> <a href="https://huggingface.co/marcsto/deephockeyvision-models">Download the weights on Hugging Face</a></li>
+                            <li><strong>Interactive Dataset Explorer:</strong> <a href="../dataset/">deephockey.com/dataset/</a></li>
+                            <li><strong>Full Accuracy Benchmarks:</strong> <a href="../metrics/">deephockey.com/metrics/</a></li>
+                            <li><strong>YouTube Channel (Long-Form &amp; Shorts):</strong> <a href="https://www.youtube.com/@DeeperHockey/shorts">youtube.com/@DeeperHockey</a></li>
+                            <li><strong>X / Twitter:</strong> Follow updates at <a href="https://x.com/marcsto">@marcsto</a></li>
+                        </ul>
+
+                        <p class="dhv-footnote"><strong>Attribution &amp; disclaimer:</strong> DeepHockeyVision code and model weights are released under Apache-2.0, and the community dataset is released under CC BY 4.0. When sharing the dataset or work based on it, please credit <em>Marc Stogaitis at DeepHockey.com</em>, link to the <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0 license</a> and note any changes. DeepHockeyVision is an independent open-source project and is not affiliated with or endorsed by the NHL, NHLPA, or any broadcast network.</p>
+                    </div>
+                </article>
+            </div>
+        </main>
+        <footer id="main-footer" class="site-footer"></footer>
+    </div>
+    <script src="../js/main.js"></script>
+</body>
+</html>

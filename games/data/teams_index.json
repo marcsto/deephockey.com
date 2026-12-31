@@ -1,0 +1,41 @@
+[
+  {
+    "season": "2026-27",
+    "abbrev": "MTL",
+    "name": "Montréal Canadiens",
+    "games_tracked": 40,
+    "record": "20-12-8",
+    "gf": 117,
+    "ga": 119,
+    "date_first": "2026-09-29",
+    "date_last": "2026-12-27",
+    "summary": "Vision xG% 49.1% (3.11–3.22/GP) · Possession 50.5%",
+    "path": "/teams/2026-27/mtl/"
+  },
+  {
+    "season": "2025-26",
+    "abbrev": "MTL",
+    "name": "Montréal Canadiens",
+    "games_tracked": 29,
+    "record": "16-7-6",
+    "gf": 95,
+    "ga": 89,
+    "date_first": "2026-01-01",
+    "date_last": "2026-05-29",
+    "summary": "Vision xG% 46.8% (3.19–3.63/GP) · Possession 50.5%",
+    "path": "/teams/2025-26/mtl/"
+  },
+  {
+    "season": "2025-26",
+    "abbrev": "CAR",
+    "name": "Carolina Hurricanes",
+    "games_tracked": 8,
+    "record": "4-4-0",
+    "gf": 26,
+    "ga": 26,
+    "date_first": "2026-01-01",
+    "date_last": "2026-05-29",
+    "summary": "Vision xG% 63.3% (4.38–2.54/GP) · Possession 49.8%",
+    "path": "/teams/2025-26/car/"
+  }
+]

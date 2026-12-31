@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeepHockeyVision Open Tracking Dataset | Deep Hockey</title>
+  <meta name="description" content="Explore community-processed NHL optical-tracking data on Hugging Face: coverage by team, top contributors, 2D rink replays, and one-command Parquet downloads.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/game-page.css">
+  <link rel="stylesheet" href="./dataset.css">
+  <link rel="canonical" href="https://www.deephockey.com/dataset/">
+  <meta property="og:title" content="DeepHockeyVision Open Tracking Dataset | Deep Hockey">
+  <meta property="og:description" content="Browse 77 NHL games, watch 2D rink replays and download video-free player and puck tracking data.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.deephockey.com/dataset/">
+  <meta property="og:image" content="https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg">
+  <meta property="og:image:alt" content="Suzuki sets up Caufield with a cross-ice pass, shown on the broadcast and a rink map.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg">
+</head>
+<body class="dh-game-body">
+  <div id="app" class="app-container">
+    <header id="main-header" class="site-header"></header>
+
+    <main class="gp-main gp-wrap">
+      <section class="ds-hero">
+        <h1 class="hero-title header-underline">DeepHockeyVision Open Dataset</h1>
+        <p class="hero-subtitle">Open-source NHL optical-tracking data extracted from broadcast video and shared by the community on Hugging Face. Explore what's tracked, see which teams need more games, and stream or download a game.</p>
+        <div class="ds-hero-actions">
+          <a href="#catalog-section" class="ds-btn">Browse Tracked Games</a>
+          <a href="#contribute" class="ds-btn dhv">Process &amp; Contribute a Game</a>
+          <a href="/games/" class="ds-btn secondary">Game Reports</a>
+          <a href="/teams/" class="ds-btn secondary">Team Reports</a>
+        </div>
+        <div id="ds-load-status" class="ds-subline" style="margin-top:0.65rem;">Loading catalog…</div>
+      </section>
+
+      <!-- What's in the Open Dataset (newcomer overview) -->
+      <section class="ds-features-grid" aria-label="What is inside every game bundle">
+        <div class="ds-feature-card">
+          <div class="ds-feature-title"><span class="ds-feature-icon">●</span> Players &amp; Identities</div>
+          <div class="ds-feature-desc">On-ice <code>(x, y)</code> feet coordinates, skater speed, team side, roster names, and jersey numbers across every live segment.</div>
+        </div>
+        <div class="ds-feature-card">
+          <div class="ds-feature-title"><span class="ds-feature-icon">◈</span> 3D Puck &amp; Possession</div>
+          <div class="ds-feature-desc">Tracked, coasted, and inferred puck trajectories with airborne height (<code>z_ft</code>) available for 32 of the 77 launch games plus 10 Hz carrier ownership &amp; control.</div>
+        </div>
+        <div class="ds-feature-card">
+          <div class="ds-feature-title"><span class="ds-feature-icon">➔</span> Passes, Shots &amp; Zones</div>
+          <div class="ds-feature-desc">Full pass network (royal road, slot, breakout), shot attempts with pre-shot passes, blue-line zone entries/exits, and turnovers.</div>
+        </div>
+        <div class="ds-feature-card">
+          <div class="ds-feature-title"><span class="ds-feature-icon">⤓</span> Open Parquet, Zero Video</div>
+          <div class="ds-feature-desc">Compact ~20 MB CC-BY-4.0 bundles on Hugging Face — stream 2D replays right here or pull single games for Python/DuckDB.</div>
+        </div>
+      </section>
+
+      <!-- Top Momentum KPIs (no accuracy stats at top) -->
+      <section id="ds-kpi-grid" class="ds-kpi-grid"></section>
+
+      <!-- Core Hub Spotlight: 32-Team Coverage + Top Contributors Leaderboard -->
+      <section class="ds-spotlight-grid">
+        <div class="ds-card">
+          <div class="ds-card-head">
+            <div>
+              <h2>Processed Games by NHL Team</h2>
+              <div id="ds-team-summary" class="ds-subline" style="margin-top:0.1rem;">Loading coverage by team…</div>
+            </div>
+            <div class="ds-team-controls">
+              <select id="ds-team-sort" class="ds-select" aria-label="Sort teams">
+                <option value="count" selected>Most games</option>
+                <option value="alpha">A – Z</option>
+              </select>
+              <select id="ds-team-mode" class="ds-select" aria-label="Filter teams">
+                <option value="all" selected>All 32</option>
+                <option value="has">Has games</option>
+                <option value="missing">Needs games (0)</option>
+              </select>
+              <button type="button" id="ds-clear-team" class="ds-btn secondary" style="padding:0.35rem 0.65rem;">Reset</button>
+            </div>
+          </div>
+          <div id="ds-team-grid" class="ds-team-grid"></div>
+          <div class="ds-team-foot">
+            <span>Click any team to filter the catalog below — muted teams have 0 games so far.</span>
+          </div>
+        </div>
+
+        <aside class="ds-card">
+          <div class="ds-card-head">
+            <div>
+              <h2>Top Contributors</h2>
+              <div class="ds-subline" style="margin-top:0.1rem;">Verified via Hugging Face PR author</div>
+            </div>
+          </div>
+          <div id="ds-lb-list" class="ds-lb-list">
+            <div class="ds-empty" style="padding:1.2rem;">Loading leaderboard…</div>
+          </div>
+          <div class="ds-lb-nudge">
+            <strong id="ds-nudge-title">Help fill in missing teams</strong>
+            <p id="ds-nudge-body">Process a locally recorded game with DeepHockeyVision and upload the Parquet bundle via a single command.</p>
+            <a href="#contribute" class="ds-btn" style="width:100%;justify-content:center;">Contribute a Game →</a>
+          </div>
+        </aside>
+      </section>
+
+      <!-- Full Searchable Game Catalog -->
+      <section id="catalog-section" class="ds-card">
+        <div class="ds-card-head">
+          <h2>Available Game Bundles</h2>
+          <span id="ds-table-count" class="ds-subline" style="margin:0;"></span>
+        </div>
+        <div style="padding: 0.85rem 1.1rem 0;">
+          <div class="ds-toolbar">
+            <div id="ds-status-chips" class="ds-chips"></div>
+            <div class="ds-filters">
+              <select id="ds-season-filter" class="ds-select"><option value="">All seasons</option></select>
+              <select id="ds-team-filter" class="ds-select"><option value="">All 32 teams</option></select>
+              <input id="ds-search" type="search" class="ds-input" placeholder="Search game, team, contributor…">
+            </div>
+          </div>
+        </div>
+        <div id="ds-missing-team-nudge" class="ds-nudge-banner" hidden>
+          <span id="ds-missing-team-text"></span>
+          <a href="#contribute" class="ds-btn">See how to contribute →</a>
+        </div>
+        <div class="ds-table-wrap">
+          <table class="ds-table">
+            <thead>
+              <tr>
+                <th>Game</th>
+                <th>Verification</th>
+                <th>Stage-2 Quality Check</th>
+                <th>Bundle Coverage</th>
+                <th>Contributor</th>
+                <th>Explore</th>
+              </tr>
+            </thead>
+            <tbody id="ds-games-tbody">
+              <tr><td colspan="6" class="ds-empty">Loading games…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Contribute & Download Quickstart -->
+      <section id="contribute" class="ds-card">
+        <div class="ds-card-head">
+          <h2>Contribute a Game or Pull Data Locally</h2>
+          <span class="ds-subline" style="margin:0;">CC-BY-4.0 · reviewed for structure and accuracy · zero raw video uploaded</span>
+        </div>
+        <div class="ds-howto-grid">
+          <div class="ds-howto-box">
+            <h3>1. Process &amp; Submit a Missing Game</h3>
+            <p>Run DeepHockeyVision on a locally recorded NHL game and submit the portable Parquet bundle. The first review checks the schema, checksums and coverage. Accepted games appear as <strong>Unverified</strong> until a separate accuracy review. See the <a href="https://github.com/marcsto/deephockeyvision/blob/main/docs/contributing-games.md">setup and submission guide</a>.</p>
+            <code id="ds-snippet-submit" class="ds-code"></code>
+          </div>
+          <div class="ds-howto-box">
+            <h3>2. Stream in Browser or Download One Game</h3>
+            <p>Click <strong>▶ 2D Rink</strong> on any row above to watch immediately with zero install, or pull a single ~20 MB game locally for Python, DuckDB, or the local desktop viewer.</p>
+            <code id="ds-snippet-download" class="ds-code"></code>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="main-footer" class="site-footer"></footer>
+  </div>
+
+  <dialog id="ds-replay-dialog">
+    <div class="ds-dlg-head">
+      <strong id="ds-dlg-title">2D Rink Replay</strong>
+      <button type="button" id="ds-dlg-close" class="ds-btn secondary">Close</button>
+    </div>
+    <div class="ds-dlg-body">
+      <div class="ds-dlg-controls">
+        <button type="button" id="ds-play-btn" class="ds-btn">▶ Play</button>
+        <select id="ds-speed-select" aria-label="Replay speed" class="ds-select">
+          <option value="0.25">0.25x</option>
+          <option value="0.5">0.5x</option>
+          <option value="1" selected>1x</option>
+          <option value="2">2x</option>
+          <option value="4">4x</option>
+        </select>
+        <select id="ds-seg-select" aria-label="Replay segment" class="ds-select"></select>
+        <input id="ds-scrub" aria-label="Replay position" class="ds-scrub" type="range" min="0" max="10" step="0.05" value="0">
+        <span id="ds-clock-label" class="ds-subline" style="margin:0;white-space:nowrap;"></span>
+      </div>
+      <div class="ds-dlg-canvas-wrap">
+        <canvas id="ds-rink-canvas" width="1000" height="425"></canvas>
+      </div>
+      <div class="ds-dlg-status">
+        <span id="ds-dlg-status-text" role="status">Ready</span>
+        <span>Zero-server Parquet Range streaming via <code>hyparquet</code></span>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/rink-replay.js"></script>
+  <script src="./dataset.js"></script>
+</body>
+</html>

@@ -6,6 +6,13 @@
   <description>AI-Powered Hockey Analysis</description>
   <language>en-us</language>
   <item>
+    <title>Open-Sourcing DeepHockeyVision: NHL Optical Tracking from Broadcast Video</title>
+    <link>https://www.deephockey.com/articles/open-sourcing-deephockeyvision.html</link>
+    <guid>https://www.deephockey.com/articles/open-sourcing-deephockeyvision.html</guid>
+    <description>After more than five and a half years of work—from early template matching in 2021 to a nine-model deep-learning pipeline—I’m open-sourcing DeepHockeyVision, its trained weights, and tracking data from 77 NHL games.</description>
+    <pubDate>Thu, 31 Dec 2026 21:00:00 GMT</pubDate>
+  </item>
+  <item>
     <title>The Latest Four-Goal Comebacks in NHL History</title>
     <link>https://www.deephockey.com/articles/latest-four-goal-comebacks.html</link>
     <guid>https://www.deephockey.com/articles/latest-four-goal-comebacks.html</guid>

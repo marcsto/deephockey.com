@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="canonical" href="https://www.deephockey.com/metrics/">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DeepHockeyVision Accuracy &amp; Benchmarks | Deep Hockey</title>
+  <meta name="description" content="How accurate is DeepHockeyVision? Plain-English explanations, current benchmarks across 63 full NHL games and 140 sealed test games, and our full evolution from July to December 2026.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/game-page.css">
+  <link rel="stylesheet" href="./metrics.css">
+  <!-- Deep Hockey identity -->
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+  <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+  <meta property="og:site_name" content="Deep Hockey">
+  <meta property="og:title" content="DeepHockeyVision Accuracy &amp; Benchmarks">
+  <meta property="og:description" content="Plain-English explanations, current accuracy, and historical evolution for DeepHockeyVision's open-source NHL optical-tracking pipeline.">
+  <!-- /Deep Hockey identity -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://www.deephockey.com/metrics/">
+  <meta property="og:image" content="https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg">
+  <meta property="og:image:alt" content="Suzuki sets up Caufield with a cross-ice pass, shown on the broadcast and a rink map.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://www.deephockey.com/articles/images/deephockeyvision/launch-showcase-poster.jpg">
+</head>
+<body class="dh-game-body">
+  <div id="app" class="app-container">
+    <header id="main-header" class="site-header"></header>
+
+    <!-- Sticky Pipeline Sub-Navigation -->
+    <nav class="gp-subnav" aria-label="Metrics sections">
+      <div class="gp-wrap gp-subnav-inner">
+        <span class="mt-subnav-brand">DeepHockeyVision <span class="gp-pill gp-pill-dhv">Open Metrics</span></span>
+        <div class="gp-jump-links">
+          <a href="#north-stars">Top 6 Metrics</a>
+          <a href="#evolution">Evolution</a>
+          <a href="#explorer">All Metrics by Stage</a>
+          <a href="#verification">Quality Gates</a>
+          <a href="#methodology">How We Measure</a>
+        </div>
+        <div class="gp-subnav-actions">
+          <a href="/dataset/" class="gp-btn gp-btn-dhv-sm">Open Dataset →</a>
+        </div>
+      </div>
+    </nav>
+
+    <main class="gp-main gp-wrap">
+      <!-- Hero -->
+      <section class="mt-hero">
+        <div class="mt-hero-eyebrow">OPEN-SOURCE BENCHMARKS &amp; TRANSPARENCY · UPDATED <span id="mt-as-of">DECEMBER 2026</span></div>
+        <h1 class="hero-title header-underline">DeepHockeyVision Metrics</h1>
+        <p class="hero-subtitle">
+          How accurately can open-source AI turn a standard NHL broadcast into 3D puck trajectories, on-ice player positions, identities, and passing networks? Here is every metric we track—explained in plain English, organized by what matters most, and traced across six months of progress.
+        </p>
+        <div class="mt-hero-stats" id="mt-hero-stats"></div>
+        <div class="mt-hero-actions">
+          <a href="#north-stars" class="gp-btn gp-btn-primary">Start with the Top 6 Metrics</a>
+          <a href="#evolution" class="gp-btn gp-btn-dhv">See How We Evolved Over Time</a>
+          <a href="/dataset/" class="gp-btn gp-btn-ghost">Explore the Open Dataset →</a>
+        </div>
+      </section>
+
+      <!-- TIER 1: The 6 Metrics That Matter Most -->
+      <section id="north-stars" class="mt-section" aria-labelledby="north-stars-heading">
+        <div class="mt-section-head">
+          <div>
+            <span class="mt-tier-tag tier-1">★ Tier 1 · North Star Metrics</span>
+            <h2 id="north-stars-heading">The 6 Metrics That Matter Most</h2>
+            <p class="mt-section-desc">
+              We track over two dozen diagnostic numbers across six pipeline stages, but these six end-to-end metrics answer the core question for fans, analysts, and researchers: <strong>how trustworthy is the final tracking data?</strong>
+            </p>
+          </div>
+          <div class="mt-scale-callout" aria-label="Quick hockey scale guide">
+            <div class="mt-scale-title">Quick Hockey Scale</div>
+            <div class="mt-scale-items">
+              <span><strong>6 in</strong> ≈ half a skate blade</span>
+              <span><strong>24 in (2 ft)</strong> ≈ shoulder width</span>
+              <span><strong>72 in (6 ft)</strong> ≈ one hockey stick</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="mt-north-star-grid" class="mt-ns-grid"></div>
+      </section>
+
+      <!-- TIER 2: Interactive Historical Evolution -->
+      <section id="evolution" class="gp-card gp-card-dhv mt-section" aria-labelledby="evolution-heading">
+        <div class="mt-evo-head">
+          <div>
+            <span class="mt-tier-tag tier-2">↗ Progress Over Time</span>
+            <h2 id="evolution-heading">How Performance Evolved (July – December 2026)</h2>
+            <p class="mt-section-desc" id="mt-evo-subtitle">
+              Switch views to see how model breakthroughs and zero-parity-loss engineering moved each pillar of the pipeline. Hover or tap any milestone to see what changed.
+            </p>
+          </div>
+          <div id="mt-evo-tabs" class="mt-tabs" role="tablist" aria-label="Evolution categories"></div>
+        </div>
+
+        <div class="mt-evo-body">
+          <div class="mt-evo-chart-col">
+            <div id="mt-evo-legend" class="mt-legend"></div>
+            <div class="mt-chart-frame" id="mt-evo-chart"></div>
+          </div>
+          <aside class="mt-evo-detail" aria-live="polite">
+            <div class="mt-evo-detail-head">
+              <span class="mt-evo-step-pill" id="mt-evo-step-label">Milestone</span>
+              <span class="mt-evo-hint">Click or hover chart points</span>
+            </div>
+            <h3 id="mt-evo-milestone-title">Select a milestone</h3>
+            <p id="mt-evo-milestone-text" class="mt-evo-milestone-text"></p>
+            <div id="mt-evo-milestone-vals" class="mt-evo-val-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TIER 3: Complete Metrics Explorer by Pipeline Stage -->
+      <section id="explorer" class="mt-section" aria-labelledby="explorer-heading">
+        <div class="mt-section-head">
+          <div>
+            <span class="mt-tier-tag tier-3">◈ Full Pipeline Breakdown</span>
+            <h2 id="explorer-heading">All Metrics by Pipeline Stage</h2>
+            <p class="mt-section-desc">
+              Follow a broadcast frame from clock OCR through camera calibration, player tracking, 3D puck inference, and hockey events. Filter by importance tier to focus on headlines or inspect every diagnostic guardrail.
+            </p>
+          </div>
+        </div>
+
+        <!-- Sticky-friendly Filter Toolbar -->
+        <div class="mt-toolbar">
+          <div class="mt-filter-group" role="group" aria-label="Filter by importance tier">
+            <span class="mt-filter-label">Importance:</span>
+            <div id="mt-importance-chips" class="mt-chips">
+              <button type="button" class="mt-chip active" data-tier="all">All Metrics</button>
+              <button type="button" class="mt-chip" data-tier="key">★ North Star (6)</button>
+              <button type="button" class="mt-chip" data-tier="core">● Core Stage</button>
+              <button type="button" class="mt-chip" data-tier="guard">○ Guardrails &amp; System</button>
+            </div>
+          </div>
+          <div class="mt-filter-right">
+            <select id="mt-stage-select" class="mt-select" aria-label="Filter by pipeline stage">
+              <option value="all">All 5 Stage Groups</option>
+            </select>
+            <input id="mt-search" type="search" class="mt-input" placeholder="Search metrics (goalie, 3D, pass…)" aria-label="Search metrics">
+          </div>
+        </div>
+
+        <div id="mt-active-summary" class="mt-active-summary" aria-live="polite"></div>
+
+        <!-- Stage Jump Pills -->
+        <div id="mt-stage-pills" class="mt-stage-pills"></div>
+
+        <!-- Rendered Stages & Metric Cards -->
+        <div id="mt-stages-container" class="mt-stages-stack"></div>
+      </section>
+
+      <!-- Community Verification Gates -->
+      <section id="verification" class="gp-card mt-section" aria-labelledby="verification-heading">
+        <div class="mt-section-head" style="margin-bottom: 1rem;">
+          <div>
+            <span class="mt-tier-tag tier-3">✓ Community Quality Assurance</span>
+            <h2 id="verification-heading">How Community Games Earn the “Verified” Badge</h2>
+            <p class="mt-section-desc">
+              Every community-contributed game on the <a href="/dataset/" class="mt-inline-link">Open Dataset Hub</a> goes through structural checks before a separate accuracy review against independent reference sequences. Here is how our current production stack compares to those verification gates.
+            </p>
+          </div>
+        </div>
+        <div class="mt-table-wrap">
+          <table class="mt-table">
+            <thead>
+              <tr>
+                <th>Verification Metric</th>
+                <th>Minimum Pass Gate</th>
+                <th>Current Fleet Median (63 Games)</th>
+                <th>Latest Model Release</th>
+                <th>Safety Margin</th>
+              </tr>
+            </thead>
+            <tbody id="mt-gates-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Methodology, Ceilings & Honest Limitations -->
+      <section id="methodology" class="gp-card mt-section" aria-labelledby="methodology-heading">
+        <div class="mt-section-head" style="margin-bottom: 1rem;">
+          <div>
+            <span class="mt-tier-tag tier-2">⚖ Scientific Rigor &amp; Honest Limits</span>
+            <h2 id="methodology-heading">How We Measure (and Where the Limits Are)</h2>
+            <p class="mt-section-desc">
+              Metrics only earn trust when denominators, physical ceilings, and known failure modes are laid out plainly.
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-method-grid">
+          <article class="mt-method-card">
+            <h3>1. Zero-Leakage, Game-Disjoint Splits</h3>
+            <p>
+              Every model is developed on dedicated training/dev games and confirmed on a <strong>sealed 140-game held-out benchmark</strong> (249 clips with zero game overlap) plus out-of-season full broadcasts. Promotions require statistically significant paired game-cluster bootstrap wins (95% CI excluding zero) and an independent verification pass.
+            </p>
+          </article>
+          <article class="mt-method-card">
+            <h3>2. Live Play Only — No Inflated Stoppage Frames</h3>
+            <p>
+              Broadcast clips contain replays, close-ups, and post-goal celebrations. All per-frame camera, player, and puck metrics are scored strictly on <strong>advancing-clock live play</strong> capped at the whistle or goal line—never diluted by easy static frames or non-broadcast replays.
+            </p>
+          </article>
+          <article class="mt-method-card">
+            <h3>3. Physical Visibility Ceilings</h3>
+            <p>
+              A 3-inch black puck on broadcast TV is directly visible in only <strong>~47–60%</strong> of live frames; the rest of the time it is hidden behind skates, sticks, or the near boards. That is why we report <strong>tracked precision (89.6%)</strong> separately from <strong>continuous hidden-puck inference (89.4% within 6 ft)</strong>—and never pretend an inferred guess is a direct visual detection.
+            </p>
+          </article>
+          <article class="mt-method-card">
+            <h3>4. Known Remaining Challenges</h3>
+            <p>
+              Three areas still offer headroom for open-source research: (a) the <strong>~8 ft near-boards blind spot</strong> completely hidden below the near dasher wall, (b) <strong>dense multi-skater scrums &amp; behind-net mesh</strong> where two bodies merge into one detection box, and (c) <strong>unfamiliar alternate jerseys</strong> that challenge visual appearance models before shift-aware recovery kicks in.
+            </p>
+          </article>
+        </div>
+
+        <div class="mt-cta-banner">
+          <div>
+            <h3>Inspect the Data Yourself — Zero Install Required</h3>
+            <p>Watch live 2D rink replays streamed straight from our open Hugging Face Parquet bundles, or process a locally recorded NHL game on your own GPU.</p>
+          </div>
+          <div class="mt-cta-actions">
+            <a href="/dataset/" class="gp-btn gp-btn-dhv">Browse Open Dataset →</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="main-footer" class="site-footer"></footer>
+  </div>
+
+  <script src="/js/main.js"></script>
+  <script src="./metrics-data.js"></script>
+  <script src="./metrics.js"></script>
+</body>
+</html>
