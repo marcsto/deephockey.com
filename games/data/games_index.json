@@ -1,5 +1,19 @@
 [
   {
+    "game_id": "2026020626",
+    "date": "2026-12-29",
+    "pretty_date": "Dec 29, 2026",
+    "season": "2026-27",
+    "away": "CBJ",
+    "home": "MTL",
+    "away_score": 4,
+    "home_score": 3,
+    "live_play_pct": 95.1,
+    "contributor": "marcsto",
+    "summary": "Possession CBJ 46.1% – 53.9% MTL · 695 passes · 80 shot assists",
+    "path": "/games/2026-27/2026-12-29-cbj-at-mtl/"
+  },
+  {
     "game_id": "2026020615",
     "date": "2026-12-27",
     "pretty_date": "Dec 27, 2026",
