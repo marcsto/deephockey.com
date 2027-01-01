@@ -115,6 +115,24 @@
     if (['#zone-entries','#biggest-chances','#creation','#special-teams'].includes(location.hash)) {
       document.getElementById(location.hash.slice(1))?.scrollIntoView();
     }
+    // Deep-link directly into the 2D Full-Game Explorer (#replay=seg:9,t:1669.4 or #replay=condensed)
+    const hashReplay = /^#replay=(.+)$/.exec(location.hash || '');
+    const qsParams = new URLSearchParams(location.search);
+    if (hashReplay && hashReplay[1] === 'condensed' && fullReplay.hasCondensed) {
+      fullReplay.openCondensed();
+    } else if (hashReplay) {
+      const mSeg = /seg:(\d+)/.exec(hashReplay[1]);
+      const mT = /t:(\d+(?:\.\d+)?)/.exec(hashReplay[1]);
+      if (mSeg) {
+        fullReplay.openAtSegment(Number(mSeg[1]), mT ? Number(mT[1]) : null, `${awayAb} at ${homeAb} — Shared 2D Moment`);
+      }
+    } else if (qsParams.has('replay_seg')) {
+      const segN = Number(qsParams.get('replay_seg'));
+      const tVal = qsParams.has('replay_t') ? Number(qsParams.get('replay_t')) : null;
+      if (Number.isFinite(segN)) {
+        fullReplay.openAtSegment(segN, Number.isFinite(tVal) ? tVal : null, `${awayAb} at ${homeAb} — Shared 2D Moment`);
+      }
+    }
     if (G.provenance.coverage.live_play_pct < 75) {
       for (const id of ['sec-team','sec-players','sec-impact','sec-maps']) {
         document.querySelector('#'+id+' .gp-sec-head')?.insertAdjacentHTML('afterend',
@@ -381,10 +399,93 @@
     studioButton.onclick = () => launchStudio(currentTheaterPlay);
     const scrub = document.getElementById('th-scrub');
     const timeEl = document.getElementById('th-time');
+    const gameState = window.DHRinkReplay.buildGameStateIndex(G);
 
     theaterPlayer = window.DHRinkReplay.create(document.getElementById('theater-canvas'), {
-      names: true, trails: true, analysis: true,
+      names: true, trails: true, puckTrail: true, analysis: true, bug: true,
     });
+
+    // Add Condensed Game, Record Clip & Copy Link buttons to the Theater header
+    const thHeadActions = document.querySelector('#sec-theater .gp-sec-actions');
+    const thPngBtn = document.getElementById('btn-theater-png');
+    if (thHeadActions && thPngBtn) {
+      if (fullReplay.hasCondensed) {
+        const condBtn = document.createElement('button');
+        condBtn.type = 'button';
+        condBtn.className = 'gp-btn gp-btn-dhv-sm';
+        condBtn.textContent = '✦ Watch Condensed Game';
+        condBtn.title = 'Watch all goals, saves, turnovers & OZ cycles back-to-back in 2D';
+        condBtn.onclick = () => {
+          theaterPlayer.pause(); playBtn.textContent = '▶ Play';
+          fullReplay.openCondensed();
+        };
+        thPngBtn.before(condBtn);
+      }
+      const thCopyBtn = document.createElement('button');
+      thCopyBtn.type = 'button';
+      thCopyBtn.className = 'gp-btn gp-btn-ghost';
+      thCopyBtn.textContent = 'Copy Link';
+      thCopyBtn.title = 'Copy shareable link to this exact moment';
+      thCopyBtn.onclick = async () => {
+        if (!currentTheaterPlay || currentTheaterPlay.segment == null) return;
+        const vt = currentTheaterPlay.replay?.v0 != null
+          ? (currentTheaterPlay.replay.v0 + theaterPlayer.getTime()).toFixed(1)
+          : (currentTheaterPlay.video_time_sec || 0).toFixed(1);
+        const url = `${location.origin}${location.pathname}#replay=seg:${currentTheaterPlay.segment},t:${vt}`;
+        try { await navigator.clipboard.writeText(url); thCopyBtn.textContent = '✓ Copied!'; }
+        catch { prompt('Copy link to this 2D replay moment:', url); }
+        setTimeout(() => { thCopyBtn.textContent = 'Copy Link'; }, 1800);
+      };
+      const thRecBtn = document.createElement('button');
+      thRecBtn.type = 'button';
+      thRecBtn.className = 'gp-btn gp-btn-ghost';
+      thRecBtn.textContent = '● Rec Clip';
+      thRecBtn.title = 'Record WebM clip straight from this 2D replay';
+      let thRecTimer = 0, thRecStart = 0;
+      thRecBtn.onclick = () => {
+        if (theaterPlayer.isRecording()) { theaterPlayer.stopRecording(); return; }
+        const id = currentTheaterPlay ? currentTheaterPlay.id : 'play';
+        theaterPlayer.startRecording(`deephockey-${id}.webm`, 15000, (st) => {
+          if (st.active) {
+            thRecStart = performance.now();
+            thRecBtn.classList.add('fr-rec-active');
+            playBtn.textContent = '⏸ Pause';
+            thRecTimer = setInterval(() => {
+              thRecBtn.textContent = `■ Stop ${((performance.now() - thRecStart) / 1000).toFixed(1)}s`;
+            }, 120);
+          } else {
+            if (thRecTimer) { clearInterval(thRecTimer); thRecTimer = 0; }
+            thRecBtn.classList.remove('fr-rec-active');
+            thRecBtn.textContent = st.saved ? '✓ Saved Clip' : '● Rec Clip';
+            if (st.saved) setTimeout(() => { thRecBtn.textContent = '● Rec Clip'; }, 2000);
+          }
+        });
+      };
+      thPngBtn.before(thCopyBtn, thRecBtn);
+    }
+
+    // Add compact Scorebug / Puck Tail / Zone Zoom / Def Box / Lanes / Flip toggles under theater controls
+    const thControls = document.getElementById('theater-controls');
+    if (thControls) {
+      const extraBar = document.createElement('div');
+      extraBar.className = 'fr-overlays-bar th-overlays-bar';
+      const mk = (id, label, checked, title, fn) => {
+        const l = document.createElement('label'); l.className = 'gp-chk'; l.title = title;
+        const i = document.createElement('input'); i.type = 'checkbox'; i.id = id; i.checked = checked;
+        i.addEventListener('change', () => fn(i.checked));
+        l.append(i, ' ', label);
+        return l;
+      };
+      extraBar.append(
+        mk('th-bug', 'Scorebug', true, 'Show TV-style scorebug with live clock & score', (v) => theaterPlayer.setOption('bug', v)),
+        mk('th-puck-tail', 'Puck Tail', true, 'Show fading puck comet trail', (v) => theaterPlayer.setOption('puckTrail', v)),
+        mk('th-zoom', 'Zone Zoom', false, 'Auto-zoom smoothly into the active zone', (v) => theaterPlayer.setOption('zoom', v ? 'auto' : 'full')),
+        mk('th-hull', 'Def Box', false, 'Show defending team convex hull / PK box', (v) => theaterPlayer.setOption('hull', v)),
+        mk('th-lanes', 'Lanes', false, 'Show shooting cone, open passing lanes & goalie sightline', (v) => theaterPlayer.setOption('lanes', v)),
+        mk('th-flip', 'Flip Rink', false, 'Rotate rink 180°', (v) => theaterPlayer.setOption('flip', v)),
+      );
+      thControls.after(extraBar);
+    }
 
     theaterPlayer.onTime((t, dur) => {
       scrub.value = dur > 0 ? Math.round((t / dur) * 1000) : 0;
@@ -405,10 +506,15 @@
       const ttl = currentTheaterPlay ? `${currentTheaterPlay.title} (${currentTheaterPlay.period_label} ${currentTheaterPlay.clock_rem})` : 'DeepHockey Replay';
       theaterPlayer.exportPng(`deephockey-${currentTheaterPlay ? currentTheaterPlay.id : 'play'}.png`, ttl);
     });
+    openFullBtn.textContent = 'Continue in Full Game ↗';
+    openFullBtn.title = 'Continue watching the full game continuously from this exact second';
     openFullBtn.addEventListener('click', () => {
       if (currentTheaterPlay && currentTheaterPlay.segment != null) {
         theaterPlayer.pause(); playBtn.textContent = '▶ Play';
-        fullReplay.openAtSegment(currentTheaterPlay.segment, Math.max(0, (currentTheaterPlay.video_time_sec || 0) - 6), currentTheaterPlay.title, currentTheaterPlay.event_id);
+        const exactVt = currentTheaterPlay.replay?.v0 != null
+          ? currentTheaterPlay.replay.v0 + theaterPlayer.getTime()
+          : Math.max(0, (currentTheaterPlay.video_time_sec || 0) - 6);
+        fullReplay.openAtSegment(currentTheaterPlay.segment, exactVt, currentTheaterPlay.title, currentTheaterPlay.event_id);
       }
     });
 
@@ -444,10 +550,24 @@
       }
       if (hasReplay) {
         resetTransport(0, true);
+        const repV0 = Number(item.replay.v0);
+        const evVt = Number(item.video_time_sec);
+        const evGameSec = Number(item.game_sec);
+        const canTickClock = Number.isFinite(repV0) && Number.isFinite(evVt) && Number.isFinite(evGameSec);
+        const prBounds = gameState.periods.find((pr) => pr.num === Number(item.period));
         theaterPlayer.load(item.replay, {
           colors: COLORS,
           homeAbbrev: G.game.teams.home.abbrev,
           awayAbbrev: G.game.teams.away.abbrev,
+          boxLineById: gameState.boxLineById,
+          getBugState: (t) => {
+            let gSec = evGameSec;
+            if (canTickClock) {
+              gSec = evGameSec + ((repV0 + t) - evVt);
+              if (prBounds) gSec = Math.max(prBounds.start, Math.min(prBounds.start + prBounds.len, gSec));
+            }
+            return gameState.stateAt(gSec, item.segment, Number.isFinite(repV0) ? repV0 + t : null);
+          },
         });
         theaterPlayer.play();
         playBtn.textContent = '⏸ Pause';

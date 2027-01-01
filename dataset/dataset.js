@@ -376,7 +376,7 @@
     });
   }
 
-  // ---- Zero-Server Parquet HTTP Range 2D Rink Replay ----
+  // ---- Zero-Server Parquet HTTP Range 2D Rink Replay (Full Broadcast Engine) ----
   async function ensureParquetLibs() {
     if (pqMod && compMod) return { pq: pqMod, compressors: compMod.compressors };
     const [pq, comp] = await Promise.all([
@@ -388,89 +388,771 @@
     return { pq, compressors: comp.compressors };
   }
 
+  let gamesIndexById = null;
+  async function ensureGamesIndex() {
+    if (gamesIndexById) return gamesIndexById;
+    gamesIndexById = {};
+    try {
+      const res = await fetch('/games/data/games_index.json');
+      if (res.ok) {
+        const list = await res.json();
+        for (const item of list || []) {
+          if (item && item.game_id) gamesIndexById[String(item.game_id)] = item;
+        }
+      }
+    } catch (_e) { /* optional enrichment */ }
+    return gamesIndexById;
+  }
+
+  function buildFallbackGameState(g, roster) {
+    const periods = (roster.periods || [])
+      .filter((pr) => String(pr.type || '').toUpperCase() !== 'SO')
+      .map((pr) => ({
+        num: Number(pr.period ?? 1),
+        type: String(pr.type || 'REG'),
+        start: Number(pr.start_game_time_sec ?? 0),
+        len: Number(pr.length_sec ?? 1200),
+      }))
+      .sort((a, b) => a.start - b.start);
+    const maxGameSec = periods.length
+      ? periods[periods.length - 1].start + periods[periods.length - 1].len
+      : 3600;
+    const formatClock = (gSec) => {
+      if (!Number.isFinite(gSec)) return { periodLabel: '', clockRem: '', text: '' };
+      let pr = periods.find((p) => gSec >= p.start - 0.5 && gSec <= p.start + p.len + 0.5) || periods[periods.length - 1];
+      const pNum = pr ? pr.num : (gSec >= 3600 ? 4 : Math.floor(gSec / 1200) + 1);
+      const pStart = pr ? pr.start : (pNum <= 3 ? (pNum - 1) * 1200 : 3600);
+      const pLen = pr ? pr.len : (pNum <= 3 ? 1200 : 300);
+      const rem = Math.max(0, Math.round(pStart + pLen - gSec));
+      const pl = pNum <= 3 ? `P${pNum}` : (pNum === 4 ? 'OT' : `${pNum - 3}OT`);
+      const clk = `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}`;
+      return { periodLabel: pl, clockRem: clk, text: `${pl} ${clk}`, periodNum: pNum };
+    };
+    return {
+      homeAbbrev: g.home,
+      awayAbbrev: g.away,
+      periods,
+      maxGameSec,
+      goals: [],
+      penalties: [],
+      penWindows: [],
+      pbp: [],
+      boxLineById: {},
+      formatClock,
+      stateAt: (gSec) => {
+        const clk = formatClock(gSec);
+        return {
+          homeAbbrev: g.home,
+          awayAbbrev: g.away,
+          homeScore: null,
+          awayScore: null,
+          homeSog: null,
+          awaySog: null,
+          periodLabel: clk.periodLabel,
+          clockRem: clk.clockRem,
+          clockText: clk.text,
+          periodNum: clk.periodNum,
+          gameSec: gSec,
+          strength: { label: '', advSide: null, ppRemSec: null, enSide: null },
+        };
+      },
+      buildSegmentEvents: () => null,
+    };
+  }
+
   let replayState = null;
   let replayRequest = 0;
   let rinkPlayer = null;
+  let dsContinuous = true;
+  let dsTransitionTimer = 0;
+  let dsLastLineupSig = '';
+  let dsLastDvrDrawMs = 0;
+  let dsRecTimer = 0;
+  let dsRecStartMs = 0;
 
-  async function openReplay(gameId) {
+  function dsClearTransition() {
+    if (dsTransitionTimer) { clearTimeout(dsTransitionTimer); dsTransitionTimer = 0; }
+    rinkPlayer?.setBanner(null);
+  }
+
+  function dsComputeGameSec(st, relT) {
+    if (!st || !st.currentSeg) return null;
+    const seg = st.currentSeg;
+    const cached = st.segCache[seg.segment];
+    const v0 = cached ? cached.v0 : (seg.video_span_sec ? seg.video_span_sec[0] : 0);
+    const tick = cached?.ticks?.get(Math.round(10 * (v0 + relT)));
+    const gSpan = seg.game_clock_elapsed_span_sec;
+    if (Number.isFinite(tick) && (!gSpan || (tick >= gSpan[0] - 1 && tick <= gSpan[1] + 1))) {
+      return tick;
+    }
+    const vSpan = seg.video_span_sec;
+    if (gSpan && vSpan && vSpan[1] > vSpan[0]) {
+      const frac = Math.max(0, Math.min(1, ((v0 + relT) - vSpan[0]) / (vSpan[1] - vSpan[0])));
+      return gSpan[0] + frac * (gSpan[1] - gSpan[0]);
+    }
+    if (gSpan) return gSpan[0] + relT;
+    return null;
+  }
+
+  function dsDrawDvr() {
+    const st = replayState;
+    const dvrCanvas = document.getElementById('ds-dvr-canvas');
+    if (!st || !dvrCanvas) return;
+    const w = dvrCanvas.clientWidth || 720;
+    const h = 34;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (dvrCanvas.width !== Math.round(w * dpr) || dvrCanvas.height !== Math.round(h * dpr)) {
+      dvrCanvas.width = Math.round(w * dpr);
+      dvrCanvas.height = Math.round(h * dpr);
+      dvrCanvas.style.height = `${h}px`;
+    }
+    const c = dvrCanvas.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+
+    const maxG = Math.max(3600, st.gameState.maxGameSec || 3600);
+    const tx = (g) => Math.max(0, Math.min(w, (g / maxG) * w));
+    const trackY = 14, trackH = 12;
+
+    c.fillStyle = '#0b1220';
+    c.beginPath(); c.roundRect(0, trackY, w, trackH, 4); c.fill();
+
+    for (const s of st.segments) {
+      const gSpan = s.game_clock_elapsed_span_sec;
+      if (!gSpan || gSpan.length < 2) continue;
+      if (s.coverage && s.coverage.player_rows === 0) continue;
+      const x1 = tx(gSpan[0]), x2 = tx(gSpan[1]);
+      const isCurr = st.currentSeg && s.segment === st.currentSeg.segment;
+      c.fillStyle = isCurr ? 'rgba(34, 211, 238, 0.45)' : 'rgba(56, 189, 248, 0.22)';
+      c.fillRect(x1, trackY + 1, Math.max(1.5, x2 - x1), trackH - 2);
+    }
+
+    for (const pw of st.gameState.penWindows || []) {
+      if (!pw.ppSide) continue;
+      const x1 = tx(pw.start), x2 = tx(pw.end);
+      c.fillStyle = 'rgba(245, 158, 11, 0.36)';
+      c.fillRect(x1, trackY + trackH - 4, Math.max(2, x2 - x1), 3);
+    }
+
+    const periods = st.gameState.periods.length
+      ? st.gameState.periods
+      : [{ num: 1, start: 0, len: 1200 }, { num: 2, start: 1200, len: 1200 }, { num: 3, start: 2400, len: 1200 }];
+    c.font = '700 9.5px Inter, system-ui, sans-serif';
+    c.textBaseline = 'top';
+    for (const pr of periods) {
+      const x = tx(pr.start);
+      if (pr.start > 0) {
+        c.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+        c.lineWidth = 1;
+        c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke();
+      }
+      const lbl = pr.num <= 3 ? `P${pr.num}` : (pr.num === 4 ? 'OT' : `${pr.num - 3}OT`);
+      c.fillStyle = '#94a3b8';
+      c.textAlign = 'left';
+      c.fillText(lbl, x + 4, 1);
+    }
+
+    for (const ev of st.dvrEvents || []) {
+      const x = tx(ev.t);
+      if (ev.kind === 'chance') {
+        c.fillStyle = 'rgba(56, 189, 248, 0.78)';
+        c.fillRect(x - 1, trackY + 2, 2, trackH - 4);
+      } else if (ev.kind === 'penalty') {
+        c.fillStyle = '#fbbf24';
+        c.fillRect(x - 1.2, trackY - 1, 2.4, trackH + 2);
+      } else if (ev.kind === 'goal') {
+        const col = ev.side === 'h' ? st.colors.home : st.colors.away;
+        c.fillStyle = col;
+        c.beginPath(); c.arc(x, trackY + trackH / 2, 5, 0, 2 * Math.PI); c.fill();
+        c.strokeStyle = '#ffffff'; c.lineWidth = 1.4; c.stroke();
+      }
+    }
+
+    if (Number.isFinite(st.currentGameSec)) {
+      const px = tx(st.currentGameSec);
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2;
+      c.beginPath(); c.moveTo(px, trackY - 3); c.lineTo(px, trackY + trackH + 3); c.stroke();
+      c.fillStyle = '#22d3ee';
+      c.beginPath(); c.arc(px, trackY - 3, 3.2, 0, 2 * Math.PI); c.fill();
+    }
+  }
+
+  function dsJumpToGameSec(gSec) {
+    const st = replayState;
+    if (!st || !st.segments.length) return;
+    dsExitCondensed(false);
+    let bestIdx = 0, bestDist = Infinity;
+    st.segments.forEach((s, i) => {
+      const g = s.game_clock_elapsed_span_sec;
+      if (!g || (s.coverage && s.coverage.player_rows === 0)) return;
+      const d = gSec < g[0] ? g[0] - gSec : (gSec > g[1] ? gSec - g[1] : 0);
+      if (d < bestDist) { bestDist = d; bestIdx = i; }
+    });
+    const seg = st.segments[bestIdx];
+    const g = seg.game_clock_elapsed_span_sec;
+    const v = seg.video_span_sec;
+    let seekV = null;
+    if (g && v && g[1] > g[0]) {
+      const frac = Math.max(0, Math.min(1, (gSec - g[0]) / (g[1] - g[0])));
+      seekV = v[0] + frac * (v[1] - v[0]);
+    }
+    loadReplaySegment(bestIdx, seekV);
+  }
+
+  function dsExitCondensed(keepPlaying = true) {
+    const st = replayState;
+    if (!st || !st.condensedActive) return;
+    st.condensedActive = false;
+    st.condensedEndRel = null;
+    document.getElementById('ds-condensed-bar').hidden = true;
+    document.getElementById('ds-condensed-btn').setAttribute('aria-pressed', 'false');
+    rinkPlayer?.setOption('loopSegment', !dsContinuous);
+    if (!keepPlaying && rinkPlayer) {
+      rinkPlayer.pause();
+      document.getElementById('ds-play-btn').textContent = '▶ Play';
+    }
+  }
+
+  function dsPlayCondensedAt(idx) {
+    const st = replayState;
+    if (!st || !st.condensedList.length) return;
+    if (idx >= st.condensedList.length) {
+      rinkPlayer.pause();
+      document.getElementById('ds-play-btn').textContent = '▶ Play';
+      const gd = st.gameData;
+      const sc = gd ? `${st.game.away} ${gd.game.teams.away.score} – ${gd.game.teams.home.score} ${st.game.home}` : `${st.game.away} @ ${st.game.home}`;
+      rinkPlayer.setBanner({
+        kicker: 'CONDENSED GAME COMPLETE',
+        title: `Final: ${sc}`,
+        sub: `${st.condensedList.length} key plays watched · Click Replay or Exit Condensed`,
+      });
+      return;
+    }
+    if (idx < 0) idx = 0;
+    st.condensedActive = true;
+    st.condensedIdx = idx;
+    document.getElementById('ds-condensed-bar').hidden = false;
+    document.getElementById('ds-condensed-btn').setAttribute('aria-pressed', 'true');
+    const item = st.condensedList[idx];
+    document.getElementById('ds-cond-info').textContent = `Play ${idx + 1} / ${st.condensedList.length} · ${item.clock} · ${item.title}`;
+
+    if (idx + 1 < st.condensedList.length) {
+      const nextSegIdx = st.segments.findIndex((s) => Number(s.segment) === Number(st.condensedList[idx + 1].seg));
+      if (nextSegIdx >= 0) dsPrefetchSegment(st, nextSegIdx);
+    }
+
+    const segIdx = st.segments.findIndex((s) => Number(s.segment) === Number(item.seg));
+    if (segIdx < 0) return dsPlayCondensedAt(idx + 1);
+    const startVt = Math.max(0, item.vt - item.leadSec);
+    const endVt = item.vt + item.tailSec;
+    loadReplaySegment(segIdx, startVt, { condensedEndSec: endVt });
+  }
+
+  function dsFindNextPlayableSeg(st, fromIdx) {
+    for (let i = fromIdx + 1; i < st.segments.length; i++) {
+      const s = st.segments[i];
+      if (!s.coverage || s.coverage.player_rows !== 0) return i;
+    }
+    return -1;
+  }
+
+  function dsAdvanceToNextSegment() {
+    const st = replayState;
+    const dlg = document.getElementById('ds-replay-dialog');
+    if (!st || !dlg.open) return;
+    if (st.condensedActive) {
+      dsPlayCondensedAt(st.condensedIdx + 1);
+      return;
+    }
+    const nextIdx = dsFindNextPlayableSeg(st, st.currentSegIdx);
+    if (nextIdx < 0) {
+      const gd = st.gameData;
+      const sc = gd ? `${st.game.away} ${gd.game.teams.away.score} – ${gd.game.teams.home.score} ${st.game.home}` : `${st.game.away} @ ${st.game.home}`;
+      rinkPlayer.setBanner({
+        kicker: 'END OF GAME',
+        title: `Final: ${sc}`,
+        sub: 'All tracked segments completed · Click Replay or any point on the timeline',
+      });
+      document.getElementById('ds-play-btn').textContent = '▶ Play';
+      return;
+    }
+    const curSeg = st.segments[st.currentSegIdx];
+    const nextSeg = st.segments[nextIdx];
+    const periodChange = curSeg && nextSeg && Number(nextSeg.period) > Number(curSeg.period);
+    const nextClock = nextSeg.game_clock_elapsed_span_sec
+      ? st.gameState.formatClock(nextSeg.game_clock_elapsed_span_sec[0]).text
+      : `Segment ${nextSeg.segment}`;
+
+    let stoppageSub = '';
+    if (periodChange) {
+      stoppageSub = `Starting ${nextSeg.period <= 3 ? `Period ${nextSeg.period}` : 'Overtime'} · Teams switch ends`;
+    } else if (curSeg && curSeg.game_clock_elapsed_span_sec) {
+      const endG = curSeg.game_clock_elapsed_span_sec[1];
+      const nearPbp = (st.gameState.pbp || []).find((r) => Number(r.t) >= endG - 3 && Number(r.t) <= endG + 3 && ['goal', 'penalty', 'shot-on-goal'].includes(r.type));
+      stoppageSub = nearPbp
+        ? `${nearPbp.desc} · Next play ${nextClock}`
+        : `Next tracked play at ${nextClock} (Seg ${nextSeg.segment})`;
+    }
+
+    const fetchP = fetchReplaySegmentData(st, nextIdx).catch(() => null);
+    rinkPlayer.setBanner({
+      kicker: periodChange ? 'INTERMISSION' : 'STOPPAGE / WHISTLE',
+      title: periodChange ? `End of Period ${curSeg.period}` : `Advancing to ${nextClock}`,
+      sub: stoppageSub,
+    });
+
+    const mySeq = st.loadSeq;
+    const delayMs = periodChange ? 1350 : 850;
+    dsTransitionTimer = setTimeout(async () => {
+      dsTransitionTimer = 0;
+      if (st !== replayState || mySeq !== st.loadSeq || !dlg.open) return;
+      await fetchP;
+      if (st !== replayState || mySeq !== st.loadSeq || !dlg.open) return;
+      loadReplaySegment(nextIdx, null, { autoAdvance: true });
+    }, delayMs);
+  }
+
+  function initDatasetReplayControls() {
+    if (rinkPlayer) return;
+    const dlg = document.getElementById('ds-replay-dialog');
+    const canvas = document.getElementById('ds-rink-canvas');
+    const playBtn = document.getElementById('ds-play-btn');
+    const scrub = document.getElementById('ds-scrub');
+    const timeEl = document.getElementById('ds-time-label');
+    const clockEl = document.getElementById('ds-clock-label');
+    const speedSel = document.getElementById('ds-speed-select');
+    const contBtn = document.getElementById('ds-cont-btn');
+    const orientSel = document.getElementById('ds-orient-select');
+    const dvrCanvas = document.getElementById('ds-dvr-canvas');
+    const dvrTip = document.getElementById('ds-dvr-tip');
+    const lineupA = document.getElementById('ds-lineup-a');
+    const lineupH = document.getElementById('ds-lineup-h');
+
+    rinkPlayer = window.DHRinkReplay.create(canvas, {
+      names: true,
+      trails: true,
+      puckTrail: true,
+      vectors: false,
+      analysis: true,
+      bug: true,
+      hull: false,
+      lanes: false,
+      zoom: 'full',
+      flip: false,
+      lockTeam: null,
+      loopSegment: false,
+    });
+
+    rinkPlayer.onTime((t, dur) => {
+      const st = replayState;
+      if (!st) return;
+      scrub.value = t.toFixed(2);
+      timeEl.textContent = `${t.toFixed(1)}s / ${dur.toFixed(1)}s`;
+      const gSec = dsComputeGameSec(st, t);
+      st.currentGameSec = gSec;
+      if (Number.isFinite(gSec)) {
+        clockEl.textContent = st.gameState.formatClock(gSec).text;
+      } else if (st.currentSeg) {
+        clockEl.textContent = `Seg ${st.currentSeg.segment} · P${st.currentSeg.period ?? '?'}`;
+      }
+
+      const nowMs = performance.now();
+      if (!rinkPlayer.isPlaying() || nowMs - dsLastDvrDrawMs >= 200) {
+        dsLastDvrDrawMs = nowMs;
+        dsDrawDvr();
+      }
+
+      if (dsContinuous && !st.condensedActive && dur > 0 && (dur - t <= 6.5 || t >= dur * 0.72)) {
+        const nextIdx = dsFindNextPlayableSeg(st, st.currentSegIdx);
+        if (nextIdx >= 0) dsPrefetchSegment(st, nextIdx);
+      }
+
+      if (st.condensedActive && st.condensedEndRel != null && rinkPlayer.isPlaying() && t >= st.condensedEndRel) {
+        st.condensedEndRel = null;
+        rinkPlayer.pause();
+        dsPlayCondensedAt(st.condensedIdx + 1);
+      }
+    });
+
+    rinkPlayer.onEnded(() => {
+      const st = replayState;
+      if (!st) return;
+      if (st.condensedActive || dsContinuous) dsAdvanceToNextSegment();
+    });
+
+    rinkPlayer.onFramePlayers((ents, ownerKey, selKey) => {
+      const awayEnts = ents.filter((e) => e.s === 'a').sort((a, b) => (a.g - b.g) || ((a.num ?? 99) - (b.num ?? 99)));
+      const homeEnts = ents.filter((e) => e.s === 'h').sort((a, b) => (a.g - b.g) || ((a.num ?? 99) - (b.num ?? 99)));
+      const sig = `${ownerKey || ''}|${selKey || ''}|${awayEnts.map((e) => e.k).join(',')}|${homeEnts.map((e) => e.k).join(',')}`;
+      if (sig === dsLastLineupSig) return;
+      dsLastLineupSig = sig;
+      const renderChips = (list, target) => {
+        target.innerHTML = '';
+        for (const e of list) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'fr-pchip' + (e.k === ownerKey ? ' is-owner' : '') + (e.k === selKey ? ' is-sel' : '') + (e.g ? ' is-g' : '');
+          const shortName = e.n ? String(e.n).replace(/^(?:[A-Z]\.\s*)+/, '') : (e.g ? 'G' : 'Skater');
+          btn.textContent = `${e.num != null ? '#' + e.num + ' ' : ''}${shortName}`;
+          btn.title = `Spotlight ${e.n || 'player'} on the rink`;
+          btn.onclick = () => rinkPlayer.selectEntity(e.k);
+          target.append(btn);
+        }
+      };
+      renderChips(awayEnts, lineupA);
+      renderChips(homeEnts, lineupH);
+    });
+
+    playBtn.onclick = () => {
+      if (!replayState) return;
+      dsClearTransition();
+      if (rinkPlayer.isPlaying()) { rinkPlayer.pause(); playBtn.textContent = '▶ Play'; }
+      else { rinkPlayer.play(); playBtn.textContent = '⏸ Pause'; }
+    };
+    document.getElementById('ds-replay-btn').onclick = () => {
+      if (!replayState) return;
+      dsClearTransition();
+      rinkPlayer.setTime(0);
+      rinkPlayer.play();
+      playBtn.textContent = '⏸ Pause';
+    };
+    document.getElementById('ds-back-btn').onclick = () => { if (replayState) rinkPlayer.setTime(rinkPlayer.getTime() - 1); };
+    document.getElementById('ds-ahead-btn').onclick = () => { if (replayState) rinkPlayer.setTime(rinkPlayer.getTime() + 1); };
+    speedSel.onchange = () => { rinkPlayer.setSpeed(Number(speedSel.value) || 1); };
+    scrub.oninput = () => {
+      if (!replayState) return;
+      dsClearTransition();
+      rinkPlayer.setTime(Number(scrub.value));
+    };
+
+    contBtn.onclick = () => {
+      dsContinuous = !dsContinuous;
+      rinkPlayer.setOption('loopSegment', !dsContinuous);
+      contBtn.textContent = dsContinuous ? 'Continuous: ON' : 'Loop Segment';
+      contBtn.setAttribute('aria-pressed', String(dsContinuous));
+    };
+
+    document.getElementById('ds-prev-seg').onclick = () => {
+      if (!replayState) return;
+      dsExitCondensed(false);
+      if (replayState.currentSegIdx > 0) loadReplaySegment(replayState.currentSegIdx - 1);
+    };
+    document.getElementById('ds-next-seg').onclick = () => {
+      if (!replayState) return;
+      dsExitCondensed(false);
+      if (replayState.currentSegIdx + 1 < replayState.segments.length) loadReplaySegment(replayState.currentSegIdx + 1);
+    };
+
+    document.getElementById('ds-prev-ev').onclick = () => {
+      const st = replayState;
+      if (!st || !st.dvrEvents.length) return;
+      const cur = Number.isFinite(st.currentGameSec) ? st.currentGameSec : 0;
+      const prev = [...st.dvrEvents].reverse().find((ev) => ev.t < cur - 4) || st.dvrEvents[st.dvrEvents.length - 1];
+      dsJumpToGameSec(Math.max(0, prev.t - 4));
+    };
+    document.getElementById('ds-next-ev').onclick = () => {
+      const st = replayState;
+      if (!st || !st.dvrEvents.length) return;
+      const cur = Number.isFinite(st.currentGameSec) ? st.currentGameSec : -1;
+      const next = st.dvrEvents.find((ev) => ev.t > cur + 4) || st.dvrEvents[0];
+      dsJumpToGameSec(Math.max(0, next.t - 4));
+    };
+
+    document.getElementById('ds-condensed-btn').onclick = () => {
+      if (!replayState) return;
+      if (replayState.condensedActive) dsExitCondensed(true);
+      else dsPlayCondensedAt(0);
+    };
+    document.getElementById('ds-cond-prev').onclick = () => { if (replayState) dsPlayCondensedAt(replayState.condensedIdx - 1); };
+    document.getElementById('ds-cond-next').onclick = () => { if (replayState) dsPlayCondensedAt(replayState.condensedIdx + 1); };
+    document.getElementById('ds-cond-exit').onclick = () => dsExitCondensed(true);
+
+    // Overlays checkboxes & orientation selector
+    document.getElementById('ds-chk-bug').onchange = (e) => rinkPlayer.setOption('bug', e.target.checked);
+    document.getElementById('ds-chk-names').onchange = (e) => rinkPlayer.setOption('names', e.target.checked);
+    document.getElementById('ds-chk-trails').onchange = (e) => rinkPlayer.setOption('trails', e.target.checked);
+    document.getElementById('ds-chk-puck').onchange = (e) => rinkPlayer.setOption('puckTrail', e.target.checked);
+    document.getElementById('ds-chk-tactical').onchange = (e) => rinkPlayer.setOption('analysis', e.target.checked);
+    document.getElementById('ds-chk-zoom').onchange = (e) => rinkPlayer.setOption('zoom', e.target.checked ? 'auto' : 'full');
+    document.getElementById('ds-chk-hull').onchange = (e) => rinkPlayer.setOption('hull', e.target.checked);
+    document.getElementById('ds-chk-lanes').onchange = (e) => rinkPlayer.setOption('lanes', e.target.checked);
+    document.getElementById('ds-chk-vectors').onchange = (e) => rinkPlayer.setOption('vectors', e.target.checked);
+    orientSel.onchange = () => {
+      const v = orientSel.value;
+      if (v === 'broadcast') { rinkPlayer.setOption('lockTeam', null); rinkPlayer.setOption('flip', false); }
+      else if (v === 'flip') { rinkPlayer.setOption('lockTeam', null); rinkPlayer.setOption('flip', true); }
+      else if (v === 'lock-away') { rinkPlayer.setOption('flip', false); rinkPlayer.setOption('lockTeam', 'away'); }
+      else if (v === 'lock-home') { rinkPlayer.setOption('flip', false); rinkPlayer.setOption('lockTeam', 'home'); }
+    };
+
+    // DVR Canvas hover + click
+    const dvrHit = (ev) => {
+      const st = replayState;
+      const rect = dvrCanvas.getBoundingClientRect();
+      const x = Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+      const maxG = Math.max(3600, st?.gameState?.maxGameSec || 3600);
+      const gSec = (x / rect.width) * maxG;
+      let near = null, bestPx = 10;
+      for (const item of (st?.dvrEvents || [])) {
+        const px = (item.t / maxG) * rect.width;
+        const d = Math.abs(px - x);
+        if (d < bestPx) { bestPx = d; near = item; }
+      }
+      return { x, rectW: rect.width, gSec, near };
+    };
+    dvrCanvas.addEventListener('pointermove', (ev) => {
+      if (!replayState) return;
+      const hit = dvrHit(ev);
+      dvrTip.hidden = false;
+      dvrTip.textContent = hit.near ? hit.near.label : `Jump to ${replayState.gameState.formatClock(hit.gSec).text}`;
+      dvrTip.style.left = `${Math.max(8, Math.min(92, (hit.x / hit.rectW) * 100))}%`;
+    });
+    dvrCanvas.addEventListener('pointerleave', () => { dvrTip.hidden = true; });
+    dvrCanvas.addEventListener('click', (ev) => {
+      if (!replayState) return;
+      const hit = dvrHit(ev);
+      dsJumpToGameSec(hit.near ? Math.max(0, hit.near.t - 4) : hit.gSec);
+    });
+
+    // Copy link, Record WebM, Snapshot PNG, Shortcuts (?)
+    const copyBtn = document.getElementById('ds-copy-link');
+    copyBtn.onclick = async () => {
+      const st = replayState;
+      if (!st || !st.currentSeg) return;
+      const cached = st.segCache[st.currentSeg.segment];
+      const vt = ((cached ? cached.v0 : 0) + rinkPlayer.getTime()).toFixed(1);
+      const url = `${location.origin}${location.pathname}#watch=${st.game.game_id}&seg=${st.currentSeg.segment}&t=${vt}`;
+      try { await navigator.clipboard.writeText(url); copyBtn.textContent = '✓ Copied!'; }
+      catch { prompt('Copy link to this 2D replay moment:', url); }
+      setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1800);
+    };
+
+    const recBtn = document.getElementById('ds-rec-btn');
+    recBtn.onclick = () => {
+      if (!replayState) return;
+      if (rinkPlayer.isRecording()) { rinkPlayer.stopRecording(); return; }
+      const segN = replayState.currentSeg ? replayState.currentSeg.segment : 0;
+      const fname = `deephockey-${replayState.game.game_id}-seg${segN}.webm`;
+      rinkPlayer.startRecording(fname, 15000, (s) => {
+        if (s.error) { document.getElementById('ds-dlg-status-text').textContent = s.error; return; }
+        if (s.active) {
+          dsRecStartMs = performance.now();
+          recBtn.classList.add('fr-rec-active');
+          playBtn.textContent = '⏸ Pause';
+          dsRecTimer = setInterval(() => {
+            recBtn.textContent = `■ Stop ${((performance.now() - dsRecStartMs) / 1000).toFixed(1)}s`;
+          }, 120);
+        } else {
+          if (dsRecTimer) { clearInterval(dsRecTimer); dsRecTimer = 0; }
+          recBtn.classList.remove('fr-rec-active');
+          recBtn.textContent = s.saved ? '✓ Saved Clip' : '● Rec Clip';
+          if (s.saved) setTimeout(() => { recBtn.textContent = '● Rec Clip'; }, 2000);
+        }
+      });
+    };
+
+    document.getElementById('ds-snap-btn').onclick = () => {
+      if (!replayState) return;
+      const segN = replayState.currentSeg ? replayState.currentSeg.segment : 0;
+      rinkPlayer.exportPng(`deephockey-${replayState.game.game_id}-seg${segN}.png`, document.getElementById('ds-dlg-title').textContent);
+    };
+
+    const helpBtn = document.getElementById('ds-help-btn');
+    const shortcutsEl = document.getElementById('ds-shortcuts');
+    helpBtn.onclick = () => {
+      shortcutsEl.hidden = !shortcutsEl.hidden;
+      helpBtn.setAttribute('aria-pressed', String(!shortcutsEl.hidden));
+    };
+
+    dlg.addEventListener('keydown', (e) => {
+      if (!dlg.open || !replayState) return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+      if (tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+        e.preventDefault(); playBtn.click();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault(); rinkPlayer.setTime(rinkPlayer.getTime() - (rinkPlayer.isPlaying() ? 2.0 : 0.1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault(); rinkPlayer.setTime(rinkPlayer.getTime() + (rinkPlayer.isPlaying() ? 2.0 : 0.1));
+      } else if (e.key === '[') {
+        e.preventDefault();
+        if (replayState.condensedActive) dsPlayCondensedAt(replayState.condensedIdx - 1);
+        else if (replayState.currentSegIdx > 0) loadReplaySegment(replayState.currentSegIdx - 1);
+      } else if (e.key === ']') {
+        e.preventDefault();
+        if (replayState.condensedActive) dsPlayCondensedAt(replayState.condensedIdx + 1);
+        else if (replayState.currentSegIdx + 1 < replayState.segments.length) loadReplaySegment(replayState.currentSegIdx + 1);
+      } else if (e.key.toLowerCase() === 'z') {
+        const cb = document.getElementById('ds-chk-zoom');
+        cb.checked = !cb.checked; rinkPlayer.setOption('zoom', cb.checked ? 'auto' : 'full');
+      } else if (e.key.toLowerCase() === 'f') {
+        orientSel.value = orientSel.value === 'flip' ? 'broadcast' : 'flip';
+        orientSel.dispatchEvent(new Event('change'));
+      } else if (e.key.toLowerCase() === 'b') {
+        const cb = document.getElementById('ds-chk-bug');
+        cb.checked = !cb.checked; rinkPlayer.setOption('bug', cb.checked);
+      } else if (e.key === '?') {
+        helpBtn.click();
+      }
+    });
+
+    window.addEventListener('resize', () => { if (dlg.open) dsDrawDvr(); });
+  }
+
+  async function openReplay(gameId, initialSegNum, initialVt) {
     const g = catalog && catalog.games && catalog.games[gameId];
     if (!g) return;
     const run = (g.runs || []).find((r) => r.run_id === g.preferred_run) || (g.runs || [])[0];
     if (!run) return;
 
+    initDatasetReplayControls();
+    dsClearTransition();
+
     const dlg = document.getElementById('ds-replay-dialog');
-    const canvas = document.getElementById('ds-rink-canvas');
     const titleEl = document.getElementById('ds-dlg-title');
     const statusEl = document.getElementById('ds-dlg-status-text');
     const segSel = document.getElementById('ds-seg-select');
     const playBtn = document.getElementById('ds-play-btn');
     const scrub = document.getElementById('ds-scrub');
-    const clockEl = document.getElementById('ds-clock-label');
-    const speedSel = document.getElementById('ds-speed-select');
+    const reportLink = document.getElementById('ds-game-report-link');
+    const condBtn = document.getElementById('ds-condensed-btn');
+    const orientSel = document.getElementById('ds-orient-select');
 
-    if (!rinkPlayer) {
-      rinkPlayer = window.DHRinkReplay.create(canvas, { names: true, trails: true, vectors: false, analysis: false });
-      rinkPlayer.onTime((t, dur) => {
-        if (!replayState) return;
-        scrub.value = t.toFixed(2);
-        const curSeg = replayState.currentSeg;
-        clockEl.textContent = curSeg
-          ? `Seg ${curSeg.segment} · P${curSeg.period ?? '?'} · ${t.toFixed(1)}s / ${dur.toFixed(1)}s`
-          : `${t.toFixed(1)}s / ${dur.toFixed(1)}s`;
-      });
-      playBtn.onclick = () => {
-        if (!replayState) return;
-        if (rinkPlayer.isPlaying()) { rinkPlayer.pause(); playBtn.textContent = '▶ Play'; }
-        else { rinkPlayer.play(); playBtn.textContent = '⏸ Pause'; }
-      };
-      speedSel.onchange = () => { if (rinkPlayer) rinkPlayer.setSpeed(Number(speedSel.value) || 1); };
-      scrub.oninput = () => {
-        if (!replayState) return;
-        rinkPlayer.pause(); playBtn.textContent = '▶ Play';
-        rinkPlayer.setTime(Number(scrub.value));
-      };
-    }
+    const colors = window.DHRinkReplay.teamColors(g.home, g.away);
+    document.getElementById('ds-lineup-tag-a').textContent = g.away;
+    document.getElementById('ds-lineup-tag-a').style.borderColor = colors.away;
+    document.getElementById('ds-lineup-tag-h').textContent = g.home;
+    document.getElementById('ds-lineup-tag-h').style.borderColor = colors.home;
+    orientSel.options[2].textContent = `Lock ${g.away} →`;
+    orientSel.options[3].textContent = `Lock ${g.home} →`;
 
     rinkPlayer.pause();
     playBtn.textContent = '▶ Play';
-    titleEl.textContent = `${g.away} @ ${g.home} · ${g.game_id} (run ${run.run_id})`;
-    statusEl.textContent = 'Loading roster & segments directly from dataset…';
+    titleEl.textContent = `${g.away} @ ${g.home} · ${g.game_id}`;
+    statusEl.textContent = 'Loading game metadata & segments…';
     segSel.innerHTML = '';
-    dlg.showModal();
+    reportLink.hidden = true;
+    condBtn.hidden = true;
+    document.getElementById('ds-condensed-bar').hidden = true;
+    document.getElementById('ds-prev-ev').hidden = true;
+    document.getElementById('ds-next-ev').hidden = true;
+    if (!dlg.open) dlg.showModal();
 
     const runBase = `${datasetBase}/${run.path}`;
     const requestId = ++replayRequest;
     replayState = null;
-    rinkPlayer.load(null);
+    rinkPlayer.load(null, { colors, homeAbbrev: g.home, awayAbbrev: g.away });
+    rinkPlayer.setBanner({ kicker: 'LOADING', title: `${g.away} at ${g.home}`, sub: 'Fetching roster, segments & game metadata…' });
     playBtn.disabled = scrub.disabled = true;
+
     try {
-      const [rosterRes, segRes] = await Promise.all([
+      const idxMap = await ensureGamesIndex();
+      const pageEntry = idxMap[String(g.game_id)];
+      const gameDataPromise = pageEntry && pageEntry.path
+        ? fetch(`${pageEntry.path}game_data.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        : Promise.resolve(null);
+
+      const [rosterRes, segRes, gameData] = await Promise.all([
         fetch(`${runBase}/roster.json`),
         fetch(`${runBase}/segments.json`),
+        gameDataPromise,
       ]);
       if (!rosterRes.ok || !segRes.ok) throw new Error('Could not load roster.json / segments.json');
       const roster = await rosterRes.json();
       const segments = await segRes.json();
 
       if (requestId !== replayRequest || !dlg.open) return;
+
+      if (pageEntry && pageEntry.path) {
+        reportLink.href = pageEntry.path;
+        reportLink.hidden = false;
+      }
+
       const rosterById = {};
       for (const p of roster.players || []) {
         if (p.player_id != null) rosterById[Number(p.player_id)] = p;
       }
 
-      const colors = window.DHRinkReplay.teamColors(g.home, g.away);
+      const gameState = gameData
+        ? window.DHRinkReplay.buildGameStateIndex(gameData)
+        : buildFallbackGameState(g, roster);
+
+      // Build DVR markers & Condensed playlist when gameData is available
+      const dvrEvents = [];
+      const condensedList = [];
+      if (gameData) {
+        for (const goal of gameState.goals) {
+          dvrEvents.push({ t: Number(goal.t), kind: 'goal', side: goal.s, label: `${gameState.formatClock(Number(goal.t)).text} · ${goal.desc}` });
+        }
+        for (const pen of gameState.penalties) {
+          dvrEvents.push({ t: Number(pen.t), kind: 'penalty', side: pen.s, label: `${gameState.formatClock(Number(pen.t)).text} · ${pen.desc}` });
+        }
+        for (const sh of (gameData.tactical_maps?.shots || [])) {
+          if (sh.t === 'G' || Number(sh.vxg || 0) < 0.14 || sh.seg == null || sh.vt == null) continue;
+          const pbpRow = gameState.pbp.find((r) => r.eid === sh.eid);
+          if (pbpRow && Number.isFinite(Number(pbpRow.t))) {
+            dvrEvents.push({ t: Number(pbpRow.t), kind: 'chance', side: sh.s, label: `${gameState.formatClock(Number(pbpRow.t)).text} · High-Danger Chance (xG ${Number(sh.vxg).toFixed(2)})` });
+          }
+        }
+        dvrEvents.sort((a, b) => a.t - b.t);
+
+        const segNums = new Set(segments.filter((s) => !s.coverage || s.coverage.player_rows !== 0).map((s) => Number(s.segment)));
+        const seenEids = new Set();
+        const kp = gameData.key_plays || {};
+        for (const cat of ['goals', 'saves', 'turnovers', 'oz_cycles']) {
+          for (const it of kp[cat] || []) {
+            if (it.segment == null || it.video_time_sec == null || !segNums.has(Number(it.segment))) continue;
+            if (it.event_id != null) {
+              if (seenEids.has(it.event_id)) continue;
+              seenEids.add(it.event_id);
+            }
+            condensedList.push({
+              cat, seg: Number(it.segment), vt: Number(it.video_time_sec), gameSec: Number(it.game_sec || 0),
+              title: it.title || `${it.period_label || ''} ${it.clock_rem || ''}`,
+              clock: `${it.period_label || ''} ${it.clock_rem || ''}`.trim(),
+              leadSec: cat === 'oz_cycles' ? 2 : 6,
+              tailSec: cat === 'oz_cycles' ? 14 : 4,
+            });
+          }
+        }
+        condensedList.sort((a, b) => a.gameSec - b.gameSec || a.vt - b.vt);
+      }
+
+      document.getElementById('ds-dvr-legend').hidden = dvrEvents.length === 0;
+      document.getElementById('ds-prev-ev').hidden = dvrEvents.length === 0;
+      document.getElementById('ds-next-ev').hidden = dvrEvents.length === 0;
+      if (condensedList.length >= 2) {
+        condBtn.textContent = `✦ Condensed (${condensedList.length})`;
+        condBtn.hidden = false;
+      }
+
       replayState = {
         game: g, run, runBase, roster, rosterById, segments, colors,
-        fileCache: {}, segCache: {}, tracksByUid: null, loadSeq: 0,
+        gameData, gameState, dvrEvents, condensedList,
+        fileCache: {}, segCache: {}, segPromises: {},
+        tracksByUid: null, tracksPromise: null,
+        loadSeq: 0, currentSegIdx: 0, currentSeg: null, currentGameSec: null,
+        prefetchedSeg: -1, condensedActive: false, condensedIdx: 0, condensedEndRel: null,
       };
 
       segSel.innerHTML = segments.map((s, idx) => {
-        const p = s.period != null ? `P${s.period}` : 'P?';
-        const span = s.video_span_sec ? `${(s.video_span_sec[1] - s.video_span_sec[0]).toFixed(0)}s` : '';
-        return `<option value="${idx}">Seg ${esc(s.segment)} · ${esc(p)} ${span}</option>`;
+        const gSpan = s.game_clock_elapsed_span_sec;
+        const span = gSpan
+          ? `${gameState.formatClock(gSpan[0]).text} → ${gameState.formatClock(gSpan[1]).text}`
+          : `P${s.period ?? '?'}`;
+        return `<option value="${idx}">Seg ${esc(s.segment)} · ${esc(span)}</option>`;
       }).join('');
-      segSel.onchange = () => loadReplaySegment(Number(segSel.value));
-      await loadReplaySegment(0);
+      segSel.onchange = () => { dsExitCondensed(false); loadReplaySegment(Number(segSel.value)); };
+
+      let startIdx = 0;
+      if (initialSegNum != null) {
+        const found = segments.findIndex((s) => Number(s.segment) === Number(initialSegNum));
+        if (found >= 0) startIdx = found;
+      }
+      dsDrawDvr();
+      await loadReplaySegment(startIdx, initialVt);
     } catch (err) {
       if (requestId !== replayRequest) return;
       statusEl.textContent = `Error: ${err.message}`;
@@ -489,41 +1171,42 @@
 
   async function loadTracks(st) {
     if (st.tracksByUid) return st.tracksByUid;
-    const { pq, compressors } = await ensureParquetLibs();
-    const { file, metadata } = await openParquet(st, 'tracks');
-    const map = {};
-    await pq.parquetRead({
-      file, metadata, compressors,
-      columns: ['track_uid', 'role', 'team_side', 'player_id', 'name', 'sweater', 'is_goalie'],
-      onComplete: (rows) => {
-        for (const r of rows) {
-          map[Number(r[0])] = { role: r[1], side: r[2], pid: r[3] != null ? Number(r[3]) : null, name: r[4], sw: r[5], g: !!r[6] };
-        }
-      },
-    });
-    st.tracksByUid = map;
-    return map;
+    if (st.tracksPromise) return st.tracksPromise;
+    st.tracksPromise = (async () => {
+      const { pq, compressors } = await ensureParquetLibs();
+      const { file, metadata } = await openParquet(st, 'tracks');
+      const map = {};
+      await pq.parquetRead({
+        file, metadata, compressors,
+        columns: ['track_uid', 'role', 'team_side', 'player_id', 'name', 'sweater', 'is_goalie'],
+        onComplete: (rows) => {
+          for (const r of rows) {
+            map[Number(r[0])] = { role: r[1], side: r[2], pid: r[3] != null ? Number(r[3]) : null, name: r[4], sw: r[5], g: !!r[6] };
+          }
+        },
+      });
+      st.tracksByUid = map;
+      return map;
+    })();
+    return st.tracksPromise;
   }
 
   async function readSegmentRows(st, name, segNum, columns) {
     const { pq, compressors } = await ensureParquetLibs();
     const { file, metadata } = await openParquet(st, name);
-    // Empty segments have no row group. Each table can skip different IDs.
-    // Use its own statistics, including every group if a segment spans several.
     let offset = 0;
     const out = [];
     for (const group of metadata.row_groups) {
       const rowStart = offset;
       offset += Number(group.num_rows);
       const rowEnd = offset;
-      const stats = group.columns.find(c => c.meta_data.path_in_schema[0] === 'segment')?.meta_data.statistics;
+      const stats = group.columns.find((c) => c.meta_data.path_in_schema[0] === 'segment')?.meta_data.statistics;
       const lo = stats?.min_value ?? stats?.min;
       const hi = stats?.max_value ?? stats?.max;
       if ((lo != null && segNum < Number(lo)) || (hi != null && segNum > Number(hi))) continue;
       await pq.parquetRead({
         file, metadata, compressors, columns, rowStart, rowEnd,
         onComplete(rows) {
-          // Also handles older bundles with missing or mixed segment statistics.
           for (const row of rows) {
             if (row[0] != null && Number(row[0]) === Number(segNum)) out.push(row);
           }
@@ -537,115 +1220,168 @@
   function qy(yf) { return yf == null || !Number.isFinite(yf) ? null : Math.max(0, Math.min(850, Math.round((42.5 - yf) * 10))); }
   const PSTATE = { tracked: 1, coasted: 2, inferred: 3 };
 
-  async function loadReplaySegment(segIdx) {
+  async function fetchReplaySegmentData(st, segIdx) {
+    const seg = st.segments[segIdx];
+    if (!seg) return null;
+    const segNum = seg.segment;
+    if (st.segCache[segNum]) return st.segCache[segNum];
+    if (st.segPromises[segNum]) return st.segPromises[segNum];
+
+    st.segPromises[segNum] = (async () => {
+      const t0 = performance.now();
+      const [tmap, plRows, pkRows, owRows] = await Promise.all([
+        loadTracks(st),
+        readSegmentRows(st, 'players', segNum, ['segment', 'video_time_sec', 'track_uid', 'team_side', 'player_id', 'x_ft', 'y_ft']),
+        readSegmentRows(st, 'puck', segNum, ['segment', 'video_time_sec', 'state', 'x_ft', 'y_ft']),
+        readSegmentRows(st, 'ownership', segNum, ['segment', 'video_time_sec', 'non_broadcast', 'control_player_id', 'control_prob', 'owner_player_id', 'owner_prob', 'period', 'game_time_sec']).catch(() => []),
+      ]);
+
+      const byT = new Map();
+      const entMap = new Map();
+      for (const r of plRows) {
+        const vt = r[1], uid = r[2] != null ? Number(r[2]) : null, side = r[3], pid = r[4] != null ? Number(r[4]) : null;
+        const tr = uid != null ? tmap[uid] : null;
+        if (tr && (tr.role === 'official' || tr.role === 'off_ice')) continue;
+        const effSide = side || (tr && tr.side);
+        if (effSide !== 'home' && effSide !== 'away') continue;
+        const x = qx(r[5]), y = qy(r[6]);
+        if (vt == null || x == null || y == null) continue;
+        const key = pid != null ? `p:${pid}` : (uid != null ? `u:${uid}` : `u:${effSide}`);
+        if (!entMap.has(key)) {
+          const ri = pid != null ? st.rosterById[pid] : null;
+          entMap.set(key, {
+            k: key, pid, n: (ri && ri.name) || (tr && tr.name) || null,
+            num: (ri && ri.sweater != null) ? ri.sweater : (tr ? tr.sw : null),
+            s: effSide === 'home' ? 'h' : 'a',
+            pos: ri ? ri.position : null,
+            g: ((ri && ri.is_goalie) || (tr && tr.g)) ? 1 : 0,
+          });
+        }
+        const tk = Math.round(vt * 100) / 100;
+        if (!byT.has(tk)) byT.set(tk, []);
+        byT.get(tk).push([key, x, y]);
+      }
+
+      const entities = Array.from(entMap.values()).sort((a, b) => (a.s > b.s ? 1 : a.s < b.s ? -1 : (a.num != null ? a.num : 999) - (b.num != null ? b.num : 999)));
+      const entIdx = new Map(entities.map((e, i) => [e.k, i]));
+
+      const pkByT = new Map();
+      for (const r of pkRows) {
+        const vt = r[1], sCode = PSTATE[r[2]] || 0, x = qx(r[3]), y = qy(r[4]);
+        if (vt == null || !sCode || x == null || y == null) continue;
+        const tk = Math.round(vt * 100) / 100;
+        const prev = pkByT.get(tk);
+        if (!prev || sCode < prev[0]) pkByT.set(tk, [sCode, x, y]);
+      }
+
+      const owList = [];
+      const ticks = new Map();
+      for (const r of owRows) {
+        if (r[2]) continue;
+        const vt = r[1];
+        if (vt == null) continue;
+        if (Number.isFinite(r[8])) ticks.set(Math.round(10 * vt), r[8]);
+        let pid = null;
+        if (r[3] != null && Number(r[4] || 0) >= 0.4) pid = Number(r[3]);
+        else if (r[5] != null && Number(r[6] || 0) >= 0.45) pid = Number(r[5]);
+        if (pid != null && entIdx.has(`p:${pid}`)) owList.push([vt, entIdx.get(`p:${pid}`)]);
+      }
+      owList.sort((a, b) => a[0] - b[0]);
+
+      const allTs = [...new Set([...byT.keys(), ...pkByT.keys()])].sort((a, b) => a - b);
+      const v0 = allTs.length ? allTs[0] : (seg.video_span_sec ? seg.video_span_sec[0] : 0);
+      const frames = [];
+      let owPtr = 0;
+      for (const tk of allTs) {
+        while (owPtr + 1 < owList.length && owList[owPtr + 1][0] <= tk + 0.08) owPtr++;
+        let ownIdx = -1;
+        if (owList.length && Math.abs(owList[owPtr][0] - tk) <= 0.14) ownIdx = owList[owPtr][1];
+        const pk = pkByT.get(tk) || [0, -1, -1];
+        const flat = [];
+        for (const [k, x, y] of byT.get(tk) || []) flat.push(entIdx.get(k), x, y);
+        frames.push([Math.round((tk - v0) * 100), ownIdx, pk[0], pk[1], pk[2], flat]);
+      }
+
+      const ms = Math.round(performance.now() - t0);
+      const pInfo = (st.roster.periods || []).find((p) => Number(p.period) === Number(seg.period)) || {};
+      const homeAtk = pInfo.home_attacks || '+x';
+      const ends = {
+        home: homeAtk === '+x' ? 'left' : 'right',
+        away: homeAtk === '+x' ? 'right' : 'left',
+      };
+      const liveEvents = st.gameState.buildSegmentEvents(segNum, v0, ends, seg.game_clock_elapsed_span_sec);
+      const payload = {
+        replay: {
+          entities, frames,
+          home: st.game.home, away: st.game.away,
+          ends,
+          period: seg.period || 1,
+          liveEvents,
+        },
+        v0,
+        ticks,
+        ms,
+        nFrames: frames.length,
+        rows: plRows.length,
+      };
+      st.segCache[segNum] = payload;
+      return payload;
+    })();
+
+    try {
+      return await st.segPromises[segNum];
+    } finally {
+      delete st.segPromises[segNum];
+    }
+  }
+
+  function dsPrefetchSegment(st, segIdx) {
+    if (!st || segIdx < 0 || segIdx >= st.segments.length) return;
+    const segNum = st.segments[segIdx].segment;
+    if (st.segCache[segNum] || st.segPromises[segNum] || st.prefetchedSeg === segNum) return;
+    st.prefetchedSeg = segNum;
+    fetchReplaySegmentData(st, segIdx).catch(() => {});
+  }
+
+  async function loadReplaySegment(segIdx, seekVideoSec, opts) {
     const st = replayState;
     if (!st) return;
+    const o = opts || {};
+    dsClearTransition();
     const seg = st.segments[segIdx];
     if (!seg) return;
     const mySeq = ++st.loadSeq;
+    st.currentSegIdx = segIdx;
+    st.prefetchedSeg = -1;
     const statusEl = document.getElementById('ds-dlg-status-text');
     const playBtn = document.getElementById('ds-play-btn');
     const scrub = document.getElementById('ds-scrub');
+    const segSel = document.getElementById('ds-seg-select');
+    segSel.value = String(segIdx);
 
     rinkPlayer.pause();
     playBtn.textContent = '▶ Play';
 
-    playBtn.disabled = scrub.disabled = true;
-    st.currentSeg = null;
-    scrub.value = '0';
-    rinkPlayer.load(null);
     if (!st.segCache[seg.segment]) {
-      statusEl.textContent = `Streaming segment ${seg.segment} directly from Parquet via HTTP Range requests…`;
-      const t0 = performance.now();
+      playBtn.disabled = scrub.disabled = true;
+      st.currentSeg = seg;
+      const gStart = seg.game_clock_elapsed_span_sec ? seg.game_clock_elapsed_span_sec[0] : null;
+      rinkPlayer.load(null, {
+        colors: st.colors,
+        homeAbbrev: st.game.home,
+        awayAbbrev: st.game.away,
+        bugState: st.gameState.stateAt(gStart, seg.segment, null),
+      });
+      rinkPlayer.setBanner({
+        kicker: 'STREAMING',
+        title: `Loading Segment ${seg.segment}…`,
+        sub: seg.game_clock_elapsed_span_sec
+          ? `${st.gameState.formatClock(seg.game_clock_elapsed_span_sec[0]).text} → ${st.gameState.formatClock(seg.game_clock_elapsed_span_sec[1]).text}`
+          : 'Parquet HTTP Range read',
+      });
+      statusEl.textContent = `Streaming segment ${seg.segment} via Parquet HTTP Range requests…`;
       try {
-        const [tmap, plRows, pkRows, owRows] = await Promise.all([
-          loadTracks(st),
-          readSegmentRows(st, 'players', seg.segment, ['segment', 'video_time_sec', 'track_uid', 'team_side', 'player_id', 'x_ft', 'y_ft']),
-          readSegmentRows(st, 'puck', seg.segment, ['segment', 'video_time_sec', 'state', 'x_ft', 'y_ft']),
-          readSegmentRows(st, 'ownership', seg.segment, ['segment', 'video_time_sec', 'non_broadcast', 'control_player_id', 'control_prob', 'owner_player_id', 'owner_prob']).catch(() => []),
-        ]);
-        if (st !== replayState || mySeq !== st.loadSeq) return;
-
-        const byT = new Map();
-        const entMap = new Map();
-        for (const r of plRows) {
-          const vt = r[1], uid = r[2] != null ? Number(r[2]) : null, side = r[3], pid = r[4] != null ? Number(r[4]) : null;
-          const tr = uid != null ? tmap[uid] : null;
-          if (tr && (tr.role === 'official' || tr.role === 'off_ice')) continue;
-          const effSide = side || (tr && tr.side);
-          if (effSide !== 'home' && effSide !== 'away') continue;
-          const x = qx(r[5]), y = qy(r[6]);
-          if (vt == null || x == null || y == null) continue;
-          const key = pid != null ? `p:${pid}` : (uid != null ? `u:${uid}` : `u:${effSide}`);
-          if (!entMap.has(key)) {
-            const ri = pid != null ? st.rosterById[pid] : null;
-            entMap.set(key, {
-              k: key, pid, n: (ri && ri.name) || (tr && tr.name) || null,
-              num: (ri && ri.sweater != null) ? ri.sweater : (tr ? tr.sw : null),
-              s: effSide === 'home' ? 'h' : 'a',
-              pos: ri ? ri.position : null,
-              g: ((ri && ri.is_goalie) || (tr && tr.g)) ? 1 : 0,
-            });
-          }
-          const tk = Math.round(vt * 100) / 100;
-          if (!byT.has(tk)) byT.set(tk, []);
-          byT.get(tk).push([key, x, y]);
-        }
-
-        const entities = Array.from(entMap.values());
-        const entIdx = new Map(entities.map((e, i) => [e.k, i]));
-
-        const pkByT = new Map();
-        for (const r of pkRows) {
-          const vt = r[1], sCode = PSTATE[r[2]] || 0, x = qx(r[3]), y = qy(r[4]);
-          if (vt == null || !sCode || x == null || y == null) continue;
-          const tk = Math.round(vt * 100) / 100;
-          const prev = pkByT.get(tk);
-          if (!prev || sCode < prev[0]) pkByT.set(tk, [sCode, x, y]);
-        }
-
-        const owList = [];
-        for (const r of owRows) {
-          if (r[2]) continue;
-          const vt = r[1];
-          if (vt == null) continue;
-          let pid = null;
-          if (r[3] != null && Number(r[4] || 0) >= 0.4) pid = Number(r[3]);
-          else if (r[5] != null && Number(r[6] || 0) >= 0.45) pid = Number(r[5]);
-          if (pid != null && entIdx.has(`p:${pid}`)) owList.push([vt, entIdx.get(`p:${pid}`)]);
-        }
-        owList.sort((a, b) => a[0] - b[0]);
-
-        const allTs = [...new Set([...byT.keys(), ...pkByT.keys()])].sort((a, b) => a - b);
-        const v0 = allTs.length ? allTs[0] : (seg.video_span_sec ? seg.video_span_sec[0] : 0);
-        const frames = [];
-        let owPtr = 0;
-        for (const tk of allTs) {
-          while (owPtr + 1 < owList.length && owList[owPtr + 1][0] <= tk + 0.08) owPtr++;
-          let ownIdx = -1;
-          if (owList.length && Math.abs(owList[owPtr][0] - tk) <= 0.14) ownIdx = owList[owPtr][1];
-          const pk = pkByT.get(tk) || [0, -1, -1];
-          const flat = [];
-          for (const [k, x, y] of byT.get(tk) || []) flat.push(entIdx.get(k), x, y);
-          frames.push([Math.round((tk - v0) * 100), ownIdx, pk[0], pk[1], pk[2], flat]);
-        }
-
-        const ms = Math.round(performance.now() - t0);
-        const pInfo = (st.roster.periods || []).find((p) => Number(p.period) === Number(seg.period)) || {};
-        const homeAtk = pInfo.home_attacks || '+x';
-        st.segCache[seg.segment] = {
-          replay: {
-            entities, frames,
-            home: st.game.home, away: st.game.away,
-            ends: {
-              home: homeAtk === '+x' ? 'left' : 'right',
-              away: homeAtk === '+x' ? 'right' : 'left',
-            },
-            period: seg.period || 1,
-          },
-          ms,
-          nFrames: frames.length,
-        };
+        await fetchReplaySegmentData(st, segIdx);
       } catch (err) {
         if (st !== replayState || mySeq !== st.loadSeq) return;
         statusEl.textContent = `Parquet stream error: ${err.message}`;
@@ -653,24 +1389,51 @@
       }
     }
 
+    if (st !== replayState || mySeq !== st.loadSeq || !document.getElementById('ds-replay-dialog').open) return;
     const cached = st.segCache[seg.segment];
-    if (!cached.nFrames) {
+    if (!cached || !cached.nFrames) {
+      if (o.autoAdvance) {
+        const nextIdx = dsFindNextPlayableSeg(st, segIdx);
+        if (nextIdx >= 0) return loadReplaySegment(nextIdx, null, o);
+      }
       statusEl.textContent = `No tracking data for segment ${seg.segment}. Choose another segment.`;
       return;
     }
+
     playBtn.disabled = scrub.disabled = false;
     st.currentSeg = seg;
     const dur = cached.replay.frames.length ? cached.replay.frames[cached.replay.frames.length - 1][0] / 100.0 : 0;
     scrub.max = dur.toFixed(2);
-    scrub.value = '0';
+    rinkPlayer.setOption('loopSegment', !dsContinuous && !st.condensedActive);
     rinkPlayer.load(cached.replay, {
+      colors: st.colors,
       homeAbbrev: st.game.home,
       awayAbbrev: st.game.away,
-      homeColor: st.colors.home,
-      awayColor: st.colors.away,
+      boxLineById: st.gameState.boxLineById,
+      getBugState: (t) => {
+        const gSec = dsComputeGameSec(st, t);
+        return st.gameState.stateAt(gSec, seg.segment, cached.v0 + t);
+      },
     });
-    rinkPlayer.setTime(0);
-    statusEl.textContent = `Streamed segment ${seg.segment} (${cached.nFrames} frames) in ${cached.ms} ms directly from Parquet — click any skater to inspect.`;
+
+    const offset = seekVideoSec != null ? Math.max(0, seekVideoSec - cached.v0) : 0;
+    const rel = offset >= dur ? Math.max(0, dur - 4) : offset;
+    scrub.value = rel.toFixed(2);
+    rinkPlayer.setTime(rel);
+    st.currentGameSec = dsComputeGameSec(st, rel);
+    dsDrawDvr();
+
+    if (st.condensedActive && o.condensedEndSec != null) {
+      st.condensedEndRel = Math.min(dur, Math.max(rel + 2, o.condensedEndSec - cached.v0));
+    } else {
+      st.condensedEndRel = null;
+    }
+
+    statusEl.textContent = `Segment ${seg.segment} of ${st.segments.length} (${cached.rows.toLocaleString()} rows · ${cached.ms} ms via Parquet Range read)`;
+    if (dur > 0) {
+      rinkPlayer.play();
+      playBtn.textContent = '⏸ Pause';
+    }
   }
 
   let cachedGames = [];
@@ -694,6 +1457,14 @@
       const updated = catalog.updated_utc ? ` · updated ${catalog.updated_utc.replace('T', ' ').replace('+00:00', ' UTC')}` : '';
       statusEl.textContent = `Source: ${'hf://datasets/' + hfRepo}${updated}`;
       updateHowToSnippets();
+
+      // Deep-link support: /dataset/#watch=2026020626&seg=9&t=1665.0
+      const hashM = /^#watch=(\d+)/.exec(location.hash || '');
+      if (hashM && catalog.games && catalog.games[hashM[1]]) {
+        const segM = /seg=(\d+)/.exec(location.hash);
+        const tM = /t=(\d+(?:\.\d+)?)/.exec(location.hash);
+        openReplay(hashM[1], segM ? Number(segM[1]) : null, tM ? Number(tM[1]) : null);
+      }
     } catch (err) {
       statusEl.textContent = `Could not load the Hugging Face catalog (${err.message}). Please try again later.`;
       document.getElementById('ds-games-tbody').innerHTML =
@@ -741,6 +1512,8 @@
     const dialog = document.getElementById('ds-replay-dialog');
     document.getElementById('ds-dlg-close').onclick = () => dialog.close();
     dialog.onclose = () => {
+      dsClearTransition();
+      if (rinkPlayer?.isRecording()) rinkPlayer.stopRecording();
       ++replayRequest;
       replayState = null;
       rinkPlayer?.pause();

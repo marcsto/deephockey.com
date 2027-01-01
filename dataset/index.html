@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/css/game-page.css">
-  <link rel="stylesheet" href="./dataset.css">
+  <link rel="stylesheet" href="/css/game-page.css?replay=6">
+  <link rel="stylesheet" href="./dataset.css?replay=6">
   <link rel="canonical" href="https://www.deephockey.com/dataset/">
   <meta property="og:title" content="DeepHockeyVision Open Tracking Dataset | Deep Hockey">
   <meta property="og:description" content="Browse 77 NHL games, watch 2D rink replays and download video-free player and puck tracking data.">
@@ -169,37 +169,109 @@
     <footer id="main-footer" class="site-footer"></footer>
   </div>
 
-  <dialog id="ds-replay-dialog">
+  <dialog id="ds-replay-dialog" class="gp-dialog gp-replay-dialog">
     <div class="ds-dlg-head">
-      <strong id="ds-dlg-title">2D Rink Replay</strong>
-      <button type="button" id="ds-dlg-close" class="ds-btn secondary">Close</button>
+      <div class="ds-dlg-title-wrap">
+        <strong id="ds-dlg-title">2D Rink Replay</strong>
+        <div id="ds-dlg-status-text" class="ds-dlg-sub" role="status">Ready</div>
+      </div>
+      <div class="ds-dlg-actions">
+        <a id="ds-game-report-link" class="gp-btn gp-btn-ghost" hidden>Game Report ↗</a>
+        <button type="button" id="ds-condensed-btn" class="gp-btn gp-btn-dhv-sm" hidden aria-pressed="false">✦ Condensed</button>
+        <button type="button" id="ds-copy-link" class="gp-btn gp-btn-ghost" title="Copy shareable link to this moment">Copy Link</button>
+        <button type="button" id="ds-rec-btn" class="gp-btn gp-btn-ghost" title="Record up to 15s WebM clip">● Rec Clip</button>
+        <button type="button" id="ds-snap-btn" class="gp-btn gp-btn-ghost">Snapshot PNG</button>
+        <button type="button" id="ds-help-btn" class="gp-btn gp-btn-ghost" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        <button type="button" id="ds-dlg-close" class="gp-btn gp-btn-ghost" aria-label="Close">✕</button>
+      </div>
     </div>
     <div class="ds-dlg-body">
-      <div class="ds-dlg-controls">
-        <button type="button" id="ds-play-btn" class="ds-btn">▶ Play</button>
-        <select id="ds-speed-select" aria-label="Replay speed" class="ds-select">
-          <option value="0.25">0.25x</option>
-          <option value="0.5">0.5x</option>
-          <option value="1" selected>1x</option>
-          <option value="2">2x</option>
-          <option value="4">4x</option>
-        </select>
-        <select id="ds-seg-select" aria-label="Replay segment" class="ds-select"></select>
-        <input id="ds-scrub" aria-label="Replay position" class="ds-scrub" type="range" min="0" max="10" step="0.05" value="0">
-        <span id="ds-clock-label" class="ds-subline" style="margin:0;white-space:nowrap;"></span>
+      <div id="ds-shortcuts" class="fr-shortcuts" hidden>
+        <span><kbd>Space</kbd> Play/Pause</span>
+        <span><kbd>←</kbd><kbd>→</kbd> Step frame (paused) / ±2s</span>
+        <span><kbd>[</kbd><kbd>]</kbd> Prev / Next seg</span>
+        <span><kbd>Z</kbd> Zone Zoom</span>
+        <span><kbd>F</kbd> Flip Rink</span>
+        <span><kbd>B</kbd> Scorebug</span>
+      </div>
+      <div class="gp-fr-segbar ds-segbar">
+        <label>Segment: <select id="ds-seg-select" aria-label="Replay segment" class="gp-select"></select></label>
+        <button type="button" id="ds-prev-seg" class="gp-btn gp-btn-ghost">◀ Prev Seg</button>
+        <button type="button" id="ds-next-seg" class="gp-btn gp-btn-ghost">Next Seg ▶</button>
+        <button type="button" id="ds-cont-btn" class="gp-btn gp-btn-ghost fr-cont-btn" aria-pressed="true" title="Automatically advance from segment to segment through the whole game">Continuous: ON</button>
+        <button type="button" id="ds-prev-ev" class="gp-btn gp-btn-ghost" hidden title="Previous Goal / Penalty / Big Chance">⏮ Event</button>
+        <button type="button" id="ds-next-ev" class="gp-btn gp-btn-ghost" hidden title="Next Goal / Penalty / Big Chance">Event ⏭</button>
+        <span id="ds-clock-label" class="gp-mono gp-fr-clock"></span>
+      </div>
+      <div id="ds-condensed-bar" class="fr-condensed-bar" hidden>
+        <span class="fr-cond-badge">✦ CONDENSED GAME</span>
+        <span id="ds-cond-info" class="fr-cond-info"></span>
+        <div class="fr-cond-btns">
+          <button type="button" id="ds-cond-prev" class="gp-btn gp-btn-ghost">◀ Prev Play</button>
+          <button type="button" id="ds-cond-next" class="gp-btn gp-btn-ghost">Next Play ▶</button>
+          <button type="button" id="ds-cond-exit" class="gp-btn gp-btn-ghost">Exit Condensed</button>
+        </div>
       </div>
       <div class="ds-dlg-canvas-wrap">
-        <canvas id="ds-rink-canvas" width="1000" height="425"></canvas>
+        <canvas id="ds-rink-canvas" class="gp-rink-canvas" width="1000" height="425"></canvas>
       </div>
-      <div class="ds-dlg-status">
-        <span id="ds-dlg-status-text" role="status">Ready</span>
-        <span>Zero-server Parquet Range streaming via <code>hyparquet</code></span>
+      <div id="ds-lineup" class="fr-lineup">
+        <div class="fr-lineup-side"><span id="ds-lineup-tag-a" class="fr-lineup-tag">AWAY</span><div id="ds-lineup-a" class="fr-lineup-chips"></div></div>
+        <div class="fr-lineup-side"><span id="ds-lineup-tag-h" class="fr-lineup-tag">HOME</span><div id="ds-lineup-h" class="fr-lineup-chips"></div></div>
+      </div>
+      <div class="fr-dvr-wrap">
+        <div class="fr-dvr-head">
+          <span class="fr-dvr-title">Full-Game Timeline <span class="muted">(click anywhere to jump)</span></span>
+          <span id="ds-dvr-legend" class="fr-dvr-legend">
+            <span><i class="fr-dot-goal"></i>Goal</span>
+            <span><i class="fr-dot-pen"></i>Penalty</span>
+            <span><i class="fr-dot-ch"></i>Big Chance</span>
+          </span>
+        </div>
+        <div class="fr-dvr-track-wrap">
+          <canvas id="ds-dvr-canvas" class="fr-dvr-canvas" aria-label="Full-game timeline scrubber"></canvas>
+          <div id="ds-dvr-tip" class="fr-dvr-tip" hidden></div>
+        </div>
+      </div>
+      <div class="gp-replay-bar ds-transport-bar">
+        <button type="button" id="ds-play-btn" class="gp-btn gp-btn-primary">▶ Play</button>
+        <button type="button" id="ds-replay-btn" class="gp-btn gp-btn-ghost" title="Restart segment">Replay</button>
+        <button type="button" id="ds-back-btn" class="gp-btn gp-btn-ghost" title="Back 1 second">−1s</button>
+        <button type="button" id="ds-ahead-btn" class="gp-btn gp-btn-ghost" title="Forward 1 second">+1s</button>
+        <input id="ds-scrub" aria-label="Segment timeline" class="gp-scrub" type="range" min="0" max="10" step="0.05" value="0">
+        <span id="ds-time-label" class="gp-mono">0.0s / 0.0s</span>
+        <select id="ds-speed-select" aria-label="Replay speed" class="gp-select">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+      </div>
+      <div class="fr-overlays-bar">
+        <label class="gp-chk" title="Show TV-style scorebug (B)"><input type="checkbox" id="ds-chk-bug" checked> Scorebug</label>
+        <label class="gp-chk"><input type="checkbox" id="ds-chk-names" checked> Names</label>
+        <label class="gp-chk"><input type="checkbox" id="ds-chk-trails" checked> Trails</label>
+        <label class="gp-chk"><input type="checkbox" id="ds-chk-puck" checked> Puck Tail</label>
+        <label class="gp-chk" title="Show live pass arrows, Royal Road, entries, shots & event alerts"><input type="checkbox" id="ds-chk-tactical" checked> Tactical</label>
+        <label class="gp-chk" title="Auto-zoom into active zone (Z)"><input type="checkbox" id="ds-chk-zoom"> Zone Zoom</label>
+        <label class="gp-chk" title="Show defending team box / PK hull"><input type="checkbox" id="ds-chk-hull"> Def Box</label>
+        <label class="gp-chk" title="Show shooting cone, open passing lanes & goalie sightline"><input type="checkbox" id="ds-chk-lanes"> Lanes</label>
+        <label class="gp-chk"><input type="checkbox" id="ds-chk-vectors"> Vectors</label>
+        <select id="ds-orient-select" aria-label="Rink orientation" class="gp-select">
+          <option value="broadcast">View: Broadcast</option>
+          <option value="flip">View: Flipped 180°</option>
+          <option value="lock-away">Lock Away →</option>
+          <option value="lock-home">Lock Home →</option>
+        </select>
       </div>
     </div>
   </dialog>
 
   <script src="/js/main.js"></script>
-  <script src="/js/rink-replay.js"></script>
-  <script src="./dataset.js"></script>
+  <script src="/js/rink-replay.js?replay=6"></script>
+  <script src="./dataset.js?replay=6"></script>
 </body>
 </html>

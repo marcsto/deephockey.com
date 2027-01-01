@@ -637,10 +637,10 @@
 /* Replay Modal */
 dialog#ds-replay-dialog {
   width: min(1160px, 96vw);
-  max-height: 92vh;
+  max-height: 94vh;
   margin: auto;
   padding: 0;
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid rgba(34, 211, 238, 0.35);
   border-radius: 14px;
   background: #0f172a;
   color: #f8fafc;
@@ -657,23 +657,44 @@ dialog#ds-replay-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.8rem 1.1rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1rem;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   background: #162033;
 }
 
-.ds-dlg-body {
-  padding: 0.9rem 1.1rem 1.1rem;
-  overflow-y: auto;
-  max-height: calc(92vh - 58px);
+.ds-dlg-title-wrap {
+  min-width: 0;
+  flex: 1 1 220px;
 }
 
-.ds-dlg-controls {
+.ds-dlg-sub {
+  font-size: 0.76rem;
+  color: #94a3b8;
+  margin-top: 0.1rem;
+}
+
+.ds-dlg-actions {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.35rem;
   flex-wrap: wrap;
-  margin-bottom: 0.75rem;
+}
+
+.ds-dlg-actions .gp-btn {
+  padding: 0.34rem 0.62rem;
+  font-size: 0.78rem;
+}
+
+.ds-dlg-body {
+  padding: 0.7rem 1rem 0.9rem;
+  overflow-y: auto;
+  max-height: calc(94vh - 58px);
+}
+
+.ds-segbar {
+  margin-bottom: 0.45rem;
+  gap: 0.38rem;
 }
 
 .ds-dlg-canvas-wrap {
@@ -689,18 +710,10 @@ dialog#ds-replay-dialog::backdrop {
   display: block;
 }
 
-.ds-dlg-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  font-size: 0.8rem;
-  color: #94a3b8;
-  margin-top: 0.6rem;
+.ds-transport-bar {
+  margin-top: 0.5rem;
 }
 
-.ds-scrub {
-  flex: 1;
-  min-width: 160px;
+.ds-transport-bar .gp-btn {
+  padding: 0.34rem 0.65rem;
 }
