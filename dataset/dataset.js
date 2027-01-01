@@ -320,7 +320,11 @@
       const camPct = cov.camera_valid_share != null ? `${(100 * Number(cov.camera_valid_share)).toFixed(1)}%` : '-';
       const shotsStr = cov.shots != null ? `${cov.shots_covered ?? 0}/${cov.shots} shots` : '';
       const passesStr = cov.passes != null ? `${cov.passes} passes` : '';
-      const goalsSub = v.goals_total === 0 ? 'No goals to check before shootout' : v.goals_checked != null ? `${v.goals_checked}/${v.goals_total ?? v.goals_checked} goals checked` : 'Stage-1 structural pass';
+      const goalsSub = v.goals_total === 0
+        ? (/shootout/i.test(v.note || '') ? 'No goals to check before shootout' : 'Awaiting reference goals')
+        : v.goals_checked != null
+          ? `${v.goals_checked}/${v.goals_total ?? v.goals_checked} goals checked`
+          : 'Stage-1 structural pass';
       const cliCmd = `python -m deephockeyvision hub download --repo ${hfRepo} --game-id ${g.game_id} --out ./games${g.verification_status !== 'verified' ? ' --allow-unverified' : ''}`;
       return `<tr>
         <td>
