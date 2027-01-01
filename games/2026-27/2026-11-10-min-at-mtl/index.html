@@ -35,6 +35,7 @@
         <a href="/games/" class="gp-back-link">← All Games</a>
         <div class="gp-jump-links">
           <a href="#sec-story">Story</a>
+          <a href="#sec-impact">Impact</a>
           <a href="#biggest-chances">Chances</a>
           <a href="#creation">Setups</a>
           <a href="#sec-theater">Key Plays</a>
@@ -42,7 +43,6 @@
           <a href="#sec-maps">Maps</a>
           <a href="#sec-team">Team</a>
           <a href="#special-teams">PP &amp; PK</a>
-          <a href="#sec-impact">Impact</a>
           <a href="#sec-players">Players</a>
           <a href="#sec-ledgers">Ledgers</a>
           <a href="#sec-provenance">Data</a>
@@ -99,8 +99,8 @@
         </div>
 
         <p id="hero-narrative" class="gp-hero-narrative">K. Kaprizov scored the winner 00:21 into overtime as MIN won 2–1. In the final five minutes of regulation, MIN had 5 attempts and MTL had 7.</p>
-
-
+        
+        
 
         <div class="gp-source-legend">
           <span><span class="gp-dot gp-dot-nhl"></span> Standard NHL Box Score &amp; Play-by-Play</span>
@@ -124,6 +124,45 @@
         <div id="story-mount" class="gp-story-grid">
           <p class="muted">Loading game story…</p>
         </div></details>
+      </section>
+
+      <!-- 2B. PLAYER OFFENSE & DEFENSE IMPACT CARD (CLICKABLE TO CONTRIBUTING PLAYS + 2D REPLAY) -->
+      <section id="sec-impact" class="gp-card gp-card-dhv">
+        <div class="gp-sec-head">
+          <div>
+            <h2><span class="gp-dhv-tag">✦ Impact Card <a class="gp-pill gp-beta" href="#beta-note" aria-label="Beta — learn about these ratings">Beta</a></span> Player Offense &amp; Defense Ratings</h2>
+            <p class="gp-sec-sub">Who helped create chances or shut them down? Select a player to see which plays raised or lowered their rating.</p>
+            <details class="gi-how"><summary>How to read the ratings</summary><p class="gp-sec-sub">These experimental scores combine several stats using weights chosen by Deep Hockey. They compare players in this game while accounting for position and ice time. Points here measure relative impact within this game.</p></details>
+          </div>
+          <div class="gp-sec-actions">
+            <button type="button" id="btn-guide-impact" class="gp-btn gp-btn-ghost gp-help-btn" title="Explain how Offense, Defense & Net Impact are calculated">? Stats Guide</button>
+            <button type="button" id="btn-impact-png" class="gp-btn gp-btn-dhv">Download Impact Card PNG</button>
+          </div>
+        </div>
+        <div class="gp-impact-toolbar">
+          <div class="gp-impact-legend">
+            <span><i class="imp-sw" style="background:#22d3ee"></i> Offense</span>
+            <span><i class="imp-sw" style="background:#818cf8"></i> Defense</span>
+            <span><i class="imp-sw-diamond"></i> Net Impact</span>
+          </div>
+          <div class="gp-impact-controls">
+            <div class="gp-context-bar" id="impact-sort" role="group" aria-label="Sort impact chart">
+              <span class="gp-context-label">Sort:</span>
+              <button type="button" class="gp-ctx-btn active" data-sort="total">Net</button>
+              <button type="button" class="gp-ctx-btn" data-sort="offense">Offense</button>
+              <button type="button" class="gp-ctx-btn" data-sort="defense">Defense</button>
+            </div>
+            <div class="gp-team-toggle" id="impact-team-filter">
+              <button type="button" class="gp-chip active" data-side="both">Both</button>
+              <button type="button" class="gp-chip" data-side="away">MIN</button>
+              <button type="button" class="gp-chip" data-side="home">MTL</button>
+            </div>
+          </div>
+        </div>
+        <div class="gp-impact-layout">
+          <div id="impact-chart-mount" class="gp-impact-chart"></div>
+          <div id="impact-detail-mount" class="gp-impact-detail"></div>
+        </div>
       </section>
 
       <!-- 3. LAYER 1: KEY PLAYS 2D REPLAY THEATER -->
@@ -270,45 +309,6 @@
         </div>
         <div id="st-teams" role="group" aria-label="Choose the team on the power play"></div>
         <div id="st-report"></div>
-      </section>
-
-      <!-- 6B. PLAYER OFFENSE & DEFENSE IMPACT CARD (CLICKABLE TO CONTRIBUTING PLAYS + 2D REPLAY) -->
-      <section id="sec-impact" class="gp-card gp-card-dhv">
-        <div class="gp-sec-head">
-          <div>
-            <h2><span class="gp-dhv-tag">✦ Impact Card <a class="gp-pill gp-beta" href="#beta-note" aria-label="Beta — learn about these ratings">Beta</a></span> Player Offense &amp; Defense Ratings</h2>
-            <p class="gp-sec-sub">Who helped create chances or shut them down? Select a player to see which plays raised or lowered their rating.</p>
-            <details class="gi-how"><summary>How to read the ratings</summary><p class="gp-sec-sub">These experimental scores combine several stats using weights chosen by Deep Hockey. They compare players in this game while accounting for position and ice time. Points here measure relative impact within this game.</p></details>
-          </div>
-          <div class="gp-sec-actions">
-            <button type="button" id="btn-guide-impact" class="gp-btn gp-btn-ghost gp-help-btn" title="Explain how Offense, Defense & Net Impact are calculated">? Stats Guide</button>
-            <button type="button" id="btn-impact-png" class="gp-btn gp-btn-dhv">Download Impact Card PNG</button>
-          </div>
-        </div>
-        <div class="gp-impact-toolbar">
-          <div class="gp-impact-legend">
-            <span><i class="imp-sw" style="background:#22d3ee"></i> Offense</span>
-            <span><i class="imp-sw" style="background:#818cf8"></i> Defense</span>
-            <span><i class="imp-sw-diamond"></i> Net Impact</span>
-          </div>
-          <div class="gp-impact-controls">
-            <div class="gp-context-bar" id="impact-sort" role="group" aria-label="Sort impact chart">
-              <span class="gp-context-label">Sort:</span>
-              <button type="button" class="gp-ctx-btn active" data-sort="total">Net</button>
-              <button type="button" class="gp-ctx-btn" data-sort="offense">Offense</button>
-              <button type="button" class="gp-ctx-btn" data-sort="defense">Defense</button>
-            </div>
-            <div class="gp-team-toggle" id="impact-team-filter">
-              <button type="button" class="gp-chip active" data-side="both">Both</button>
-              <button type="button" class="gp-chip" data-side="away">MIN</button>
-              <button type="button" class="gp-chip" data-side="home">MTL</button>
-            </div>
-          </div>
-        </div>
-        <div class="gp-impact-layout">
-          <div id="impact-chart-mount" class="gp-impact-chart"></div>
-          <div id="impact-detail-mount" class="gp-impact-detail"></div>
-        </div>
       </section>
 
       <!-- 7. SKATER, GOALIE & LINE TABLES WITH CONTEXT LAYER -->
