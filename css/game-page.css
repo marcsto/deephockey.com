@@ -2494,7 +2494,7 @@ button.gi-attempt:is(:hover,:focus-visible) .gi-watch { text-decoration:underlin
   flex-wrap: wrap;
 }
 
-/* Live On-Ice Lineup Strip */
+/* Live On-Ice Lineup Strip (locked 2-row height so line changes never shift layout) */
 .fr-lineup {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2507,7 +2507,7 @@ button.gi-attempt:is(:hover,:focus-visible) .gi-watch { text-decoration:underlin
 }
 .fr-lineup-side {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.4rem;
   min-width: 0;
 }
@@ -2516,7 +2516,8 @@ button.gi-attempt:is(:hover,:focus-visible) .gi-watch { text-decoration:underlin
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #e2e8f0;
-  padding: 0.12rem 0.38rem;
+  padding: 0.14rem 0.38rem;
+  margin-top: 0.06rem;
   border-left: 3px solid var(--accent);
   background: rgba(30, 41, 59, 0.75);
   border-radius: 0.25rem;
@@ -2525,14 +2526,28 @@ button.gi-attempt:is(:hover,:focus-visible) .gi-watch { text-decoration:underlin
 .fr-lineup-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.28rem;
+  align-content: flex-start;
+  gap: 0.24rem 0.28rem;
+  flex: 1 1 auto;
   min-width: 0;
+  height: 3.15rem;
+  max-height: 3.15rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .fr-pchip {
   font-family: inherit;
-  font-size: 0.72rem;
+  font-size: 0.71rem;
+  line-height: 1.25;
   font-weight: 600;
-  padding: 0.16rem 0.45rem;
+  height: 1.42rem;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.44rem;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.28);
   background: rgba(30, 41, 59, 0.7);
