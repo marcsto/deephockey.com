@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0a111d" />
+  <link rel="icon" href="data:," />
+  <title>Replay studio · Deep Hockey Vision</title>
+  <link rel="stylesheet" href="./studio.css" />
+  <body>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="mark" viewBox="0 0 40 28">
+        <path fill="currentColor" d="M0 2h8l10 17-4 7zm12 0h8l4 7-4 7zm19 0h8L25 26h-8z" />
+      </symbol>
+      <symbol id="link" viewBox="0 0 24 24">
+        <path d="M10 7l3-3a5 5 0 017 7l-3 3m-3 3-3 3a5 5 0 01-7-7l3-3m1 6 8-8" />
+      </symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6" /></symbol>
+    </svg>
+    <header>
+      <div class="brand">
+        <svg><use href="#mark" /></svg>DEEP HOCKEY <span>VISION</span>
+      </div>
+      <div class="divider"></div>
+      <div class="studio">Replay studio</div>
+      <button id="share">
+        <svg><use href="#link" /></svg>Copy moment
+      </button>
+      <button id="back" hidden>Close ×</button>
+    </header>
+    <main>
+      <section>
+        <div class="topline">
+          <div>
+            <div class="eyebrow" id="match">DEEP HOCKEY VISION</div>
+            <h1 id="title">Loading the play…</h1>
+          </div>
+          <button id="clean" title="Hide controls for presenting" aria-label="Clean view">
+            <svg><use href="#expand" /></svg><span>Clean view</span>
+          </button>
+        </div>
+        <div class="deck">
+          <div class="viewport" id="stage">
+            <canvas id="three" aria-label="3D reconstruction of the selected play"></canvas
+            ><canvas id="two" hidden aria-label="2D rink tracking"></canvas>
+            <div id="badge"><b id="angle">GAME VIEW</b><span id="clock"></span></div>
+            <div id="disc"></div>
+            <div id="zoom" hidden>
+              <button id="plus" aria-label="Zoom in">+</button
+              ><button id="minus" aria-label="Zoom out">−</button>
+            </div>
+            <div id="note"></div>
+            <div id="loading" role="status">Reading the game bundle…</div>
+          </div>
+          <div id="transport">
+            <div class="time">
+              <button id="play" aria-label="Play" title="Play or pause (space)">▶</button>
+              <button id="again" title="Replay from start" aria-label="Replay from start">↺</button>
+              <label class="track"
+                ><span id="ticks"></span
+                ><input
+                  id="seek"
+                  type="range"
+                  step="1"
+                  min="-4000"
+                  max="1000"
+                  value="0"
+                  aria-label="Time relative to shot"
+              /></label>
+              <output id="time">0.00 s</output>
+              <select id="speed" aria-label="Speed">
+                <option value=".125">⅛×</option>
+                <option value=".25">¼×</option>
+                <option value=".5" selected>½×</option>
+                <option value=".75">¾×</option>
+                <option value="1">1×</option>
+                <option value="1.5">1½×</option>
+              </select>
+            </div>
+            <div class="row" id="cues">
+              <button id="prev" title="Step back" aria-label="Step back">‹</button
+              ><button id="next" title="Step forward" aria-label="Step forward">›</button>
+              <button id="pass">Pass</button><button id="receive">Catch</button
+              ><button id="release">Shot</button> <button id="loop" aria-pressed="true">Loop</button>
+            </div>
+          </div>
+        </div>
+        <div class="row cameras" id="cameras">
+          <button data-view="two">2D</button
+          ><button data-view="high" aria-pressed="true">Game view</button
+          ><button data-view="passer">Passer</button><button data-view="follow">Shooter</button
+          ><button data-view="net">Behind net</button><button data-view="crease">Crease</button
+          ><button data-view="orbit">Orbit</button>
+        </div>
+        <div class="row tools">
+          <span id="teams"></span><label><input id="trail" type="checkbox" checked /> Puck trail</label
+          ><label><input id="raw" type="checkbox" /> Track points</label>
+        </div>
+        <p id="tip"></p>
+      </section>
+      <aside>
+        <div class="switch">
+          <button id="featured" aria-pressed="true">Featured</button><button id="all">Game shots</button>
+        </div>
+        <select id="games" hidden aria-label="Select game"></select>
+        <div id="list"></div>
+        <details id="sources">
+          <summary>Tracking &amp; source data</summary>
+          <p id="meta"></p>
+          <label for="quality">Graphics</label>
+          <select id="quality">
+            <option value="auto">Automatic</option>
+            <option value="mobile">Mobile WebGL</option>
+            <option value="smooth">Mobile + antialiasing</option>
+            <option value="balanced">Balanced</option>
+            <option value="full">Full quality</option>
+            <option value="software">Software 3D</option>
+          </select>
+          <p id="graphics" role="status"></p>
+          <p id="fps"></p>
+          <p>
+            Positions come from broadcast tracking. Poses, stick side and camera height are estimates.
+            Missing players can leave apparent gaps. A hollow plum ring indicates an inferred puck.
+            Unknown height is shown on the ice.
+          </p>
+          <button id="overlay">Copy OBS link</button>
+          <a id="game" target="_top" hidden>Open game page ↗</a
+          ><a id="bundle" target="_blank" rel="noopener">Bundle manifest ↗</a>
+          <p>
+            DeepHockeyVision · Marc Stogaitis<br /><span id="credit"></span>
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
+              >CC BY 4.0</a
+            >
+          </p>
+          <a target="_blank" rel="noopener" href="./THIRD-PARTY.txt">Software licenses</a>
+        </details>
+      </aside>
+    </main>
+    <button id="exit" hidden>Exit clean view</button>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="./studio.js"></script>
+  <script>
+(()=>{
+ const steps=['mobile','smooth','balanced'];
+ const names=['Mobile WebGL','Antialiasing','Shadows'];
+ const url=new URL(location.href);
+ const step=Math.max(0,steps.indexOf(url.searchParams.get('mode')));
+ if(!steps.includes(url.searchParams.get('mode'))){url.searchParams.set('mode','mobile');history.replaceState({},'',url);}
+ const panel=document.createElement('div');
+ panel.style='font:600 14px/1.5 system-ui;padding:9px 14px;background:#133047;color:#b2ffeb;overflow-wrap:anywhere';
+ document.body.prepend(panel);
+ const send=(msg)=>{
+   panel.textContent=(step+1)+'/3 · '+names[step]+' · '+msg;
+   fetch('./studio.css?replaycheck='+encodeURIComponent(panel.textContent.slice(0,380)),{method:'HEAD',cache:'no-store',keepalive:true}).catch(()=>{});
+ };
+ const $=id=>document.getElementById(id);
+ let frames=0,start=0,done=false;
+ new MutationObserver(()=>frames++).observe($('time'),{childList:true});
+ send('Testing on this phone. Reporting to the local preview PC.');
+ const fail=msg=>{
+   if(done)return; done=true;
+   send(msg+' · Stopped');
+   if(step>0){
+     const link=document.createElement('a');
+     link.href='./?mode='+steps[step-1];
+     link.textContent=' Open last working quality';
+     link.style.color='white';
+     panel.append(link);
+   }
+ };
+ $('three').addEventListener('webglcontextlost',()=>fail('WebGL context lost'));
+ const timer=setInterval(()=>{
+  if(done)return clearInterval(timer);
+  const c=$('three'),msg=$('graphics').textContent;
+  if(msg.includes('failed')||c.dataset.renderer==='software')return fail(msg);
+  if(c.hidden||c.dataset.renderer!=='webgl2'||!$('loading').hidden)return;
+  const gl=c.getContext('webgl2');
+  if(!gl||gl.isContextLost())return fail('WebGL lost');
+  const err=gl.getError();
+  if(err)return fail('GL error '+err);
+  if(!start){
+    $('again').click();
+    start=performance.now();frames=0;
+    send('WebGL 2 · '+c.width+'x'+c.height+' · AA '+gl.getContextAttributes().antialias);
+  }else if(performance.now()-start>=2900){
+    const fps=Math.round(frames*1000/(performance.now()-start));
+    if(!fps)return fail('No playback');
+    done=true;
+    const next=step+1<steps.length;
+    send('WebGL 2 · '+fps+' fps · '+(next?'Passed':'Complete'));
+    if(next){
+      url.searchParams.set('mode',steps[step+1]);
+      setTimeout(()=>location.replace(url),450);
+    }else {
+      const link=document.createElement('a');
+      link.style.color='white';link.textContent=' Open balanced replay';link.href='./?mode=balanced';panel.append(link);
+    }
+  }
+ },150);
+ setTimeout(()=>{if(!start)fail('Load timeout')},18000);
+})();
+</script>
+</body>
+</html>
+
