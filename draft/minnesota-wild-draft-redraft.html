@@ -12656,9 +12656,9 @@
                                 const playerId = match[1];
                                 // Check if player has no mugshot (compare as strings)
                                 if (noMugshotPlayers.includes(String(playerId))) {
-                                    img.src = '../images/mugs/default-skater.png';
+                                    img.src = '../images/mugs/default-skater.webp';
                                 } else {
-                                    img.src = '../images/mugs/' + playerId + '.png';
+                                    img.src = '../images/mugs/' + playerId + '.webp';
                                 }
                             }
                         }
@@ -12690,7 +12690,7 @@
                                     console.log('Image error at index', idx, ':', img.src);
                                     // If image fails to load, use default and wait for it to load
                                     if (img.src.includes('/mugs/') && !img.src.includes('default-skater')) {
-                                        img.src = '../images/mugs/default-skater.png';
+                                        img.src = '../images/mugs/default-skater.webp';
                                         // Wait for default image to load
                                         img.onload = () => {
                                             img.onload = null;
