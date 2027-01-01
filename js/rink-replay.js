@@ -549,7 +549,7 @@ window.DHRinkReplay = (() => {
     const logos = {};
 
     let replay = null, idx = null, meta = {}, time = 0, playing = false, speed = 1.0;
-    let cssW = 0, cssH = 0, hudH = 0, rinkH = 0, scale = 1, bgDirty = true, rafId = 0, lastTs = 0;
+    let cssW = 0, cssH = 0, hudH = 0, rinkH = 0, footH = 0, scale = 1, bgDirty = true, rafId = 0, lastTs = 0;
     let hits = [], selKey = null;
     let onTime = null, onEnded = null, onFramePlayers = null;
     let loop = null;
@@ -613,13 +613,20 @@ window.DHRinkReplay = (() => {
       return cssW < 500 ? 34 : 42;
     }
 
+    function computeFootH() {
+      const hasHud = opt.bug || opt.analysis;
+      if (!hasHud) return 0;
+      return cssW < 520 ? 24 : 26;
+    }
+
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       cssW = canvas.clientWidth || 720;
       hudH = computeHudH();
+      footH = computeFootH();
       scale = (cssW - 2 * opt.padX) / L;
       rinkH = Math.round(W * scale + 2 * opt.padY);
-      cssH = hudH + rinkH;
+      cssH = hudH + rinkH + footH;
       canvas.style.height = `${cssH}px`;
       const pw = Math.max(1, Math.round(cssW * dpr));
       const ph = Math.max(1, Math.round(cssH * dpr));
@@ -752,16 +759,21 @@ window.DHRinkReplay = (() => {
       ctx.closePath(); ctx.fill(); ctx.restore();
     }
 
-    function pillTag(text, x, y, col) {
+    function pillTag(text, x, y, col, opts) {
+      const allowMobile = !!(opts && opts.allowMobile);
+      // Keep the ice uncluttered on mobile; tactical labels appear in the dedicated bottom ticker instead.
+      if (cssW < 520 && !allowMobile) return;
       ctx.save();
-      ctx.font = '700 10.5px Inter, system-ui, sans-serif';
-      const w = ctx.measureText(text).width + 10, h = 17;
+      const compact = cssW < 520;
+      ctx.font = compact ? '700 8.5px Inter, system-ui, sans-serif' : '700 9.5px Inter, system-ui, sans-serif';
+      const padH = compact ? 7 : 9;
+      const w = ctx.measureText(text).width + padH, h = compact ? 13 : 15;
       const tx = Math.max(3, Math.min(cssW - w - 3, x - w / 2));
-      const ty = Math.max(hudH + 3, Math.min(cssH - h - 3, y - h / 2));
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.beginPath(); ctx.roundRect(tx, ty, w, h, 4); ctx.fill();
+      const ty = Math.max(hudH + 3, Math.min(hudH + rinkH - h - 3, y - h / 2));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+      ctx.beginPath(); ctx.roundRect(tx, ty, w, h, 3.5); ctx.fill();
       ctx.fillStyle = col || '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(text, tx + 5, ty + h / 2 + 0.5); ctx.restore();
+      ctx.fillText(text, tx + padH / 2, ty + h / 2 + 0.5); ctx.restore();
     }
 
     function drawScorebug() {
@@ -804,36 +816,45 @@ window.DHRinkReplay = (() => {
       const str = st.strength || {};
       const hasSpecial = str.label && str.label !== '5v5' && str.label !== '3v3';
       const clkStr = st.clockRem ? `${st.periodLabel || ''} ${st.clockRem}`.trim() : (st.periodLabel || `${time.toFixed(1)}s`);
-      const clockX = hasSpecial ? centerL + centerW * 0.34 : cssW / 2;
-
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = `800 ${compact ? 11 : 13.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(clkStr, clockX, midY + 0.5);
 
       if (hasSpecial) {
         const ppTxt = str.ppRemSec != null
-          ? `${str.label} ${fmtMMSS(str.ppRemSec)}`
-          : str.label;
+          ? (compact ? `${str.label.replace(/^[A-Z]+\s+/, '')} ${fmtMMSS(str.ppRemSec)}` : `${str.label} ${fmtMMSS(str.ppRemSec)}`)
+          : (compact ? str.label.replace(/^[A-Z]+\s+/, '') : str.label);
         const isEn = str.label.includes('EN');
         const pillBg = isEn ? 'rgba(239, 68, 68, 0.26)' : (str.advSide ? 'rgba(245, 158, 11, 0.26)' : 'rgba(100, 116, 139, 0.32)');
         const pillBorder = isEn ? '#f87171' : (str.advSide ? '#fbbf24' : '#94a3b8');
         const pillText = isEn ? '#fecaca' : (str.advSide ? '#fde68a' : '#e2e8f0');
-        ctx.font = `800 ${compact ? 8.5 : 10.5}px Inter, system-ui, sans-serif`;
-        const pw = Math.min(centerW * 0.52, ctx.measureText(ppTxt).width + 12);
+        ctx.font = `800 ${compact ? 8 : 10.5}px Inter, system-ui, sans-serif`;
+        const pw = Math.min(centerW * (compact ? 0.42 : 0.52), ctx.measureText(ppTxt).width + (compact ? 8 : 12));
         const ph = hudH - 14;
         const px = centerL + centerW - pw - 4;
+        const availClkW = Math.max(24, px - centerL - 6);
+        const clockX = centerL + 3 + availClkW / 2;
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `800 ${compact ? 9.5 : 13.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(clkStr, clockX, midY + 0.5, availClkW);
+
         ctx.fillStyle = pillBg;
         ctx.beginPath(); ctx.roundRect(px, (hudH - ph) / 2, pw, ph, 4); ctx.fill();
         ctx.strokeStyle = pillBorder; ctx.lineWidth = 1; ctx.stroke();
         ctx.fillStyle = pillText;
+        ctx.font = `800 ${compact ? 8 : 10.5}px Inter, system-ui, sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(ppTxt, px + pw / 2, midY + 0.5, pw - 6);
-      } else if (!compact && str.label) {
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '700 9.5px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-        ctx.fillText(str.label, centerL + centerW - 8, midY + 0.5);
+        ctx.fillText(ppTxt, px + pw / 2, midY + 0.5, pw - 4);
+      } else {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `800 ${compact ? 11 : 13.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(clkStr, cssW / 2, midY + 0.5);
+        if (!compact && str.label) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          ctx.fillText(str.label, centerL + centerW - 8, midY + 0.5);
+        }
       }
 
       // Team blocks (Away on left, Home on right)
@@ -1175,44 +1196,37 @@ window.DHRinkReplay = (() => {
       }
     }
 
-    function drawLiveHudPills(ownerIdx, colors) {
-      if (cssW < 340) return;
-      // 1. Carrier & OZ cycle pill (bottom-left of rink area)
-      const ownerEnt = ownerIdx >= 0 ? replay.entities[ownerIdx] : null;
-      const cycleDur = ozCycle.side ? Math.max(0, time - ozCycle.startT) : 0;
-      if (ownerEnt || cycleDur >= 3.0) {
-        const parts = [];
-        const dotCol = ownerEnt ? (ownerEnt.s === 'h' ? colors.home : colors.away) : '#22d3ee';
-        if (ownerEnt) {
-          const ab = ownerEnt.s === 'h' ? (meta.homeAbbrev || 'H') : (meta.awayAbbrev || 'A');
-          const nm = ownerEnt.n ? String(ownerEnt.n) : 'Player';
-          parts.push(`${ab} ${ownerEnt.num != null ? '#' + ownerEnt.num + ' ' : ''}${nm}`);
-        }
-        if (cycleDur >= 3.0) {
-          const cAb = ozCycle.side === 'h' ? (meta.homeAbbrev || 'H') : (meta.awayAbbrev || 'A');
-          const nPass = (replay.liveEvents?.passes || []).filter((p) => p.s === ozCycle.side && p.t >= ozCycle.startT && p.t <= time).length;
-          parts.push(`${cAb} OZ ${Math.floor(cycleDur)}s${nPass ? ` · ${nPass} ${nPass === 1 ? 'pass' : 'passes'}` : ''}`);
-        }
-        const txt = parts.join('  ·  ');
-        ctx.save();
-        ctx.font = '600 10.5px Inter, system-ui, sans-serif';
-        const tw = ctx.measureText(txt).width + 24;
-        const th = 22;
-        const bx = 10, by = cssH - th - 8;
-        ctx.fillStyle = 'rgba(9, 15, 29, 0.84)';
-        ctx.beginPath(); ctx.roundRect(bx, by, Math.min(tw, cssW - 20), th, 11); ctx.fill();
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.42)'; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = dotCol;
-        ctx.beginPath(); ctx.arc(bx + 10, by + th / 2, 4, 0, 2 * Math.PI); ctx.fill();
-        ctx.fillStyle = '#f1f5f9';
-        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillText(txt, bx + 18, by + th / 2 + 0.5, cssW - 44);
-        ctx.restore();
+    function computeSelectedTelemetry(players, puckPos) {
+      if (!selKey) return null;
+      const sel = players.find((p) => p.e.k === selKey);
+      if (!sel) return null;
+      const e = sel.e;
+      const tr = idx.tracks[sel.i];
+      const tA = Math.max(tr.t[0], time - 0.2);
+      const tB = Math.min(tr.t[tr.t.length - 1], time + 0.2);
+      const a = sampleTrack(tr, tA);
+      const b = sampleTrack(tr, tB);
+      let mph = null;
+      if (a && b && tB - tA >= 0.08) {
+        const ftPerSec = Math.hypot(b[0] - a[0], b[1] - a[1]) / 10.0 / (tB - tA);
+        mph = (ftPerSec * 0.6818).toFixed(1);
       }
+      let nearOpp = null, nearOppObj = null;
+      for (const q of players) {
+        if (q.e.s === e.s || q.e.g) continue;
+        const d = Math.hypot(q.p[0] - sel.p[0], q.p[1] - sel.p[1]) / 10.0;
+        if (nearOpp === null || d < nearOpp) { nearOpp = d; nearOppObj = q; }
+      }
+      const puckDist = puckPos ? (Math.hypot(puckPos[0] - sel.p[0], puckPos[1] - sel.p[1]) / 10.0).toFixed(1) : null;
+      const lineObj = e.line || (e.pid != null && meta.boxLineById ? meta.boxLineById[e.pid] : null);
+      return { sel, e, mph, nearOpp, nearOppObj, puckDist, lineObj };
+    }
 
-      // 2. Lower-third broadcast event alert toast (bottom-right of rink area)
+    function activeBroadcastAlert() {
+      if (!replay || !opt.analysis) return null;
+      // 1. Live full-game event alerts
       const alerts = replay.liveEvents && replay.liveEvents.alerts;
-      if (alerts && alerts.length && opt.analysis) {
+      if (alerts && alerts.length) {
         let best = null;
         for (const al of alerts) {
           const dt = time - al.t;
@@ -1220,45 +1234,146 @@ window.DHRinkReplay = (() => {
             if (!best || al.prio > best.prio || (al.prio === best.prio && al.t > best.t)) best = al;
           }
         }
-        if (best) {
-          const dt = time - best.t;
-          const alpha = dt < 0.15 ? Math.max(0.2, dt / 0.15) : (dt > 2.2 ? Math.max(0, 1 - (dt - 2.2) / 0.6) : 1);
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          const kTxt = best.kicker || '';
-          const mTxt = best.text || '';
-          ctx.font = '800 9.5px Inter, system-ui, sans-serif';
-          const kw = ctx.measureText(kTxt).width;
-          ctx.font = '600 11px Inter, system-ui, sans-serif';
-          const mw = ctx.measureText(mTxt).width;
-          const bw = Math.min(cssW - 24, Math.max(kw, mw) + 24);
-          const bh = best.sub ? 44 : 34;
-          const bx = cssW - bw - 10;
-          const by = cssH - bh - 8;
-          ctx.fillStyle = 'rgba(9, 15, 29, 0.92)';
-          ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 7); ctx.fill();
-          ctx.fillStyle = best.color || '#22d3ee';
-          ctx.beginPath(); ctx.roundRect(bx, by, 4, bh, [7, 0, 0, 7]); ctx.fill();
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)'; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 7); ctx.stroke();
-
-          ctx.fillStyle = best.color || '#67e8f9';
-          ctx.font = '800 9px Inter, system-ui, sans-serif';
-          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-          ctx.fillText(kTxt, bx + 11, by + 5, bw - 18);
-
-          ctx.fillStyle = '#f8fafc';
-          ctx.font = '600 11px Inter, system-ui, sans-serif';
-          ctx.fillText(mTxt, bx + 11, by + 17, bw - 18);
-
-          if (best.sub) {
-            ctx.fillStyle = '#94a3b8';
-            ctx.font = '500 9.5px Inter, system-ui, sans-serif';
-            ctx.fillText(best.sub, bx + 11, by + 31, bw - 18);
-          }
-          ctx.restore();
+        if (best) return best;
+      }
+      // 2. Key-Play anatomy highlights (so mobile still sees Royal Road / Entry / Shot in bottom bar)
+      const a = replay.anatomy;
+      if (a) {
+        if (a.shot && time >= a.shot.t - 0.08 && time <= a.shot.t + 2.8) {
+          const d = a.shot.dist_ft != null ? `${Math.round(a.shot.dist_ft)} ft` : '';
+          return {
+            kicker: a.shot.is_goal ? 'GOAL' : 'SHOT',
+            text: [d, a.shot.ot ? 'One-Timer' : null].filter(Boolean).join(' · ') || 'Shot on goal',
+            color: a.shot.is_goal ? '#f87171' : '#60a5fa',
+          };
+        }
+        const rrPass = (a.passes || []).find((p) => p.rr && time >= p.t0 && time <= p.t1 + 2.0);
+        if (rrPass) {
+          return { kicker: 'ROYAL ROAD', text: 'Cross-ice pass', color: '#22d3ee' };
+        }
+        if (a.turnover && time >= a.turnover.t - 0.2 && time < a.turnover.t + 2.5) {
+          return { kicker: 'TAKEAWAY', text: 'Turnover forced', color: '#fca5a5' };
+        }
+        if (a.entry && time >= a.entry.t - 0.2 && time < a.entry.t + 2.5) {
+          return { kicker: 'ZONE ENTRY', text: 'Blue-line entry', color: '#34d399' };
         }
       }
+      return null;
+    }
+
+    // Dedicated bottom broadcast ticker bar (completely off the ice — never obscures play!)
+    function drawBottomTicker(ownerIdx, selInfo, colors) {
+      if (footH <= 0) return;
+      const y0 = hudH + rinkH;
+      const midY = y0 + footH / 2;
+      const compact = cssW < 520;
+
+      ctx.save();
+      ctx.fillStyle = '#090f1d';
+      ctx.fillRect(0, y0, cssW, footH);
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.fillRect(0, y0, cssW, 1);
+
+      // On mobile, show selected player's telemetry right here so no card covers the ice
+      if (compact && selInfo) {
+        const { e, mph, nearOpp, puckDist } = selInfo;
+        const shortName = e.n ? String(e.n).replace(/^(?:[A-Z]\.\s*)+/, '') : 'Player';
+        const txt = [
+          `${e.num != null ? '#' + e.num + ' ' : ''}${shortName}`,
+          mph ? `${mph} mph` : null,
+          puckDist ? `Puck ${puckDist}ft` : null,
+          nearOpp != null ? `Opp ${nearOpp.toFixed(1)}ft` : null,
+        ].filter(Boolean).join(' · ');
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath(); ctx.arc(10, midY, 3.5, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = '700 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 18, midY + 0.5, cssW - 26);
+        ctx.restore();
+        return;
+      }
+
+      if (!replay || !idx) { ctx.restore(); return; }
+
+      const alert = activeBroadcastAlert();
+      const ownerEnt = ownerIdx >= 0 ? replay.entities[ownerIdx] : null;
+      const cycleDur = ozCycle.side ? Math.max(0, time - ozCycle.startT) : 0;
+
+      // On mobile when a high-priority broadcast event fires, give it the full clean ticker width
+      if (compact && alert) {
+        const kTxt = alert.kicker || '';
+        const mTxt = alert.text || '';
+        ctx.fillStyle = alert.color || '#22d3ee';
+        ctx.fillRect(0, y0 + 1, 3.5, footH - 1);
+        ctx.font = '800 9px Inter, system-ui, sans-serif';
+        const kw = ctx.measureText(kTxt).width;
+        ctx.fillStyle = alert.color || '#67e8f9';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(kTxt, 9, midY + 0.5);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+        ctx.fillText(mTxt, 15 + kw, midY + 0.5, Math.max(40, cssW - kw - 22));
+        ctx.restore();
+        return;
+      }
+
+      // Left: active puck carrier + OZ cycle
+      let leftEnd = 10;
+      if (ownerEnt || cycleDur >= 3.0) {
+        const parts = [];
+        const dotCol = ownerEnt ? (ownerEnt.s === 'h' ? colors.home : colors.away) : '#22d3ee';
+        if (ownerEnt) {
+          const ab = ownerEnt.s === 'h' ? (meta.homeAbbrev || 'H') : (meta.awayAbbrev || 'A');
+          const rawNm = ownerEnt.n ? String(ownerEnt.n) : 'Player';
+          const nm = compact ? rawNm.replace(/^(?:[A-Z]\.\s*)+/, '') : rawNm;
+          parts.push(`${ab} ${ownerEnt.num != null ? '#' + ownerEnt.num + ' ' : ''}${nm}`);
+        }
+        if (cycleDur >= 3.0) {
+          const cAb = ozCycle.side === 'h' ? (meta.homeAbbrev || 'H') : (meta.awayAbbrev || 'A');
+          const nPass = (replay.liveEvents?.passes || []).filter((p) => p.s === ozCycle.side && p.t >= ozCycle.startT && p.t <= time).length;
+          parts.push(`${cAb} OZ ${Math.floor(cycleDur)}s${nPass ? ` · ${nPass}p` : ''}`);
+        }
+        const lTxt = parts.join('  ·  ');
+        const maxLeftW = alert ? cssW * 0.45 : cssW - 26;
+        ctx.fillStyle = dotCol;
+        ctx.beginPath(); ctx.arc(11, midY, 3.6, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = compact ? '600 9.5px Inter, system-ui, sans-serif' : '600 10.5px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(lTxt, 19, midY + 0.5, Math.max(40, maxLeftW));
+        leftEnd = Math.min(19 + ctx.measureText(lTxt).width + 14, cssW * 0.52);
+      } else if (!alert) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = compact ? '500 9.5px Inter, system-ui, sans-serif' : '500 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(compact ? 'Tap any player for live stats' : 'Loose puck · Click any player dot for live speed & gap stats', 10, midY + 0.5, cssW - 20);
+      }
+
+      // Right: active broadcast event callout (desktop)
+      if (alert && !compact) {
+        const kTxt = alert.kicker || '';
+        const mTxt = alert.text || '';
+        const maxRightW = Math.max(120, cssW - leftEnd - 12);
+        ctx.font = '600 10.5px Inter, system-ui, sans-serif';
+        const mw = Math.min(maxRightW * 0.72, ctx.measureText(mTxt).width);
+        ctx.font = '800 9px Inter, system-ui, sans-serif';
+        const kw = ctx.measureText(kTxt).width + 10;
+        const pillX = Math.max(leftEnd, cssW - 10 - mw - 8 - kw);
+        ctx.fillStyle = rgba(alert.color || '#22d3ee', 0.18);
+        ctx.beginPath(); ctx.roundRect(pillX, y0 + 5, kw, footH - 10, 4); ctx.fill();
+        ctx.strokeStyle = rgba(alert.color || '#22d3ee', 0.65); ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = alert.color || '#67e8f9';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(kTxt, pillX + kw / 2, midY + 0.5);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '600 10.5px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(mTxt, pillX + kw + 7, midY + 0.5, Math.max(40, cssW - (pillX + kw + 14)));
+      }
+
+      ctx.restore();
     }
 
     function drawBanner() {
@@ -1291,26 +1406,9 @@ window.DHRinkReplay = (() => {
       ctx.restore();
     }
 
-    function drawCard(players, puckPos) {
-      const sel = players.find((p) => p.e.k === selKey);
-      if (!sel) return;
-      const e = sel.e;
-      const tr = idx.tracks[sel.i];
-      const tA = Math.max(tr.t[0], time - 0.2);
-      const tB = Math.min(tr.t[tr.t.length - 1], time + 0.2);
-      const a = sampleTrack(tr, tA);
-      const b = sampleTrack(tr, tB);
-      let mph = null;
-      if (a && b && tB - tA >= 0.08) {
-        const ftPerSec = Math.hypot(b[0] - a[0], b[1] - a[1]) / 10.0 / (tB - tA);
-        mph = (ftPerSec * 0.6818).toFixed(1);
-      }
-      let nearOpp = null, nearOppObj = null;
-      for (const q of players) {
-        if (q.e.s === e.s || q.e.g) continue;
-        const d = Math.hypot(q.p[0] - sel.p[0], q.p[1] - sel.p[1]) / 10.0;
-        if (nearOpp === null || d < nearOpp) { nearOpp = d; nearOppObj = q; }
-      }
+    function drawCard(selInfo) {
+      if (!selInfo) return;
+      const { sel, e, mph, nearOpp, nearOppObj, puckDist, lineObj } = selInfo;
 
       // Draw live gap tether to nearest opponent
       if (nearOppObj && nearOpp <= 45) {
@@ -1325,8 +1423,9 @@ window.DHRinkReplay = (() => {
         pillTag(`${nearOpp.toFixed(1)} ft`, (x1 + x2) / 2, (y1 + y2) / 2 - 10, '#fde68a');
       }
 
-      const puckDist = puckPos ? (Math.hypot(puckPos[0] - sel.p[0], puckPos[1] - sel.p[1]) / 10.0).toFixed(1) : null;
-      const lineObj = e.line || (e.pid != null && meta.boxLineById ? meta.boxLineById[e.pid] : null);
+      // On mobile, telemetry is rendered cleanly in the dedicated bottom ticker bar (never covering the ice)
+      if (cssW < 520) return;
+
       const lines = [
         `${e.n || 'Player'} ${e.num != null ? '#' + e.num : ''} (${e.pos || (e.g ? 'G' : '')})`,
         [mph ? `${mph} mph` : null, puckDist ? `Puck ${puckDist} ft` : null, nearOpp != null ? `Opp ${nearOpp.toFixed(1)} ft` : null].filter(Boolean).join(' · '),
@@ -1340,7 +1439,7 @@ window.DHRinkReplay = (() => {
       const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 20;
       const bh = lines.length * 16 + 14;
       const bx = 12, by = hudH + 10;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.93)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
       ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 7); ctx.fill(); ctx.stroke();
       lines.forEach((txt, i) => {
@@ -1355,7 +1454,8 @@ window.DHRinkReplay = (() => {
     function draw(dt) {
       if (!cssW) return;
       const nextHud = computeHudH();
-      if (nextHud !== hudH) { resize(); return; }
+      const nextFoot = computeFootH();
+      if (nextHud !== hudH || nextFoot !== footH) { resize(); return; }
       if (bgDirty) { paintRink(bgCtx); bgDirty = false; }
 
       ctx.clearRect(0, 0, cssW, cssH);
@@ -1364,6 +1464,8 @@ window.DHRinkReplay = (() => {
       const players = [];
       let pp = null;
       let ownerIdx = -1;
+      let selInfo = null;
+      const colors = meta.colors || { home: '#b91c1c', away: '#1d4ed8' };
       if (replay && idx) {
         ownerIdx = sampleOwner(idx.owner, time);
         pp = sampleTrack(idx.puck, time);
@@ -1371,6 +1473,7 @@ window.DHRinkReplay = (() => {
           const p = sampleTrack(idx.tracks[i], time);
           if (p) players.push({ e, i, p });
         });
+        if (selKey) selInfo = computeSelectedTelemetry(players, pp);
       }
 
       updateCamera(pp, players, dt || 0.016, !playing);
@@ -1387,7 +1490,6 @@ window.DHRinkReplay = (() => {
       ctx.drawImage(bg, rinkX, rinkY, cssW * camZ, rinkH * camZ);
 
       if (replay && idx) {
-        const colors = meta.colors || { home: '#b91c1c', away: '#1d4ed8' };
         const hlSet = new Set(replay.hl || []);
         const R = Math.max(8, Math.min(15.5, cssW * 0.0155 * Math.min(1.28, Math.sqrt(camZ))));
         const font = Math.max(8.5, Math.round(R * 0.94));
@@ -1480,7 +1582,7 @@ window.DHRinkReplay = (() => {
             ctx.textAlign = 'center';
             const tw = ctx.measureText(short).width;
             const clampedX = Math.max(opt.padX + tw / 2 + 2, Math.min(cssW - opt.padX - tw / 2 - 2, x));
-            const above = (y + R + nameFont + 4 > cssH - opt.padY);
+            const above = (y + R + nameFont + 4 > hudH + rinkH - opt.padY);
             ctx.textBaseline = above ? 'bottom' : 'top';
             const ny = above ? (y - R - 2) : (y + R + 2);
             ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(255,255,255,0.92)';
@@ -1515,8 +1617,7 @@ window.DHRinkReplay = (() => {
           ctx.restore();
         }
 
-        if (selKey) drawCard(players, pp);
-        drawLiveHudPills(ownerIdx, colors);
+        if (selInfo) drawCard(selInfo);
 
         // Emit active on-ice players at ~4 Hz for live lineup strip
         if (onFramePlayers) {
@@ -1531,8 +1632,9 @@ window.DHRinkReplay = (() => {
       drawBanner();
       ctx.restore();
 
-      // Broadcast Scorebug drawn crisp on top (never clipped by zoom)
+      // Broadcast Scorebug (top) & Live Ticker (bottom) drawn crisp off the ice
       drawScorebug();
+      drawBottomTicker(ownerIdx, selInfo, colors);
     }
 
     function step(ts) {
@@ -1567,7 +1669,7 @@ window.DHRinkReplay = (() => {
     canvas.addEventListener('click', (ev) => {
       const rect = canvas.getBoundingClientRect();
       const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
-      if (my < hudH) return;
+      if (my < hudH || my > hudH + rinkH) return;
       let hit = null, best = Infinity;
       for (const h of hits) {
         const d = Math.hypot(h.x - mx, h.y - my);
