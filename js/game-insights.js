@@ -194,15 +194,151 @@ window.DHGameInsights = (() => {
       const percent = Math.round(1000 * row.chances / row.known) / 10;
       return `${percent}% <small>(${row.chances} of ${row.known})</small>`;
     }
+    const roster=new Map([...players, ...G.goalies.map(p=>[p.player_id,p])]);
+    const shotById=new Map(shots.map(x=>[x.eid,x]));
+    const fmtEntryClock = e => {
+      const pr=periods.find(p=>p.number===e.p);
+      const start=pr?.start_sec ?? (e.p<=3 ? (e.p-1)*1200 : 3600+(e.p-4)*300);
+      const len=pr?.length_sec ?? (e.p<=3 ? 1200 : 300);
+      const rem=Math.max(0,Math.round(start+len-e.t));
+      return `${period(e.p)} ${Math.floor(rem/60)}:${String(rem%60).padStart(2,'0')}`;
+    };
+    const entryGroups = new Map();
+    function buildEntryGroup(s, k, r, name) {
+      const ledger = (G.ledgers?.entries || []).filter(e =>
+        e.s === s[0] && e.str === '5v5' && (k === 'dump' ? e.kind === 'D' : (e.kind === 'C' || e.kind === 'P'))
+      );
+      const remainingVisits = (r.visits || []).slice();
+      const items = ledger.map((e, idx) => {
+        let visit = null;
+        if (e.vt != null && remainingVisits.length) {
+          let bestIdx = -1, bestDiff = 0.1;
+          for (let i = 0; i < remainingVisits.length; i++) {
+            const v = remainingVisits[i];
+            if (v.seg !== e.seg || v.vt == null) continue;
+            const diff = Math.abs(v.vt - e.vt);
+            if (diff <= bestDiff) { bestDiff = diff; bestIdx = i; }
+          }
+          if (bestIdx >= 0) visit = remainingVisits.splice(bestIdx, 1)[0];
+        }
+        const visitShots = (visit?.shots || []).map(id => shotById.get(id)).filter(Boolean);
+        const xg = visitShots.reduce((sum, x) => sum + (x.vxg || 0), 0);
+        const hasGoal = visitShots.some(x => x.t === 'G');
+        const seg = segments.get(e.seg);
+        const hasReplay = Boolean(G.provenance.bundle_url && e.vt != null && seg?.v);
+        const startVt = hasReplay ? Math.max(seg.v[0], e.vt - 2) : null;
+        const clock = fmtEntryClock(e);
+        return {
+          idx, e, clock, actor: e.actor || '', visitShots,
+          shotCount: visitShots.length, xg, hasGoal,
+          firstEid: visitShots[0]?.eid, hasReplay, startVt,
+        };
+      });
+      return { s, k, r, name, items };
+    }
+    function renderEntryPanel(panel, group) {
+      const { r, name, items } = group;
+      const shotCountTotal = items.filter(x => x.shotCount > 0).length;
+      const unfollowed = Math.max(0, (r.total || items.length) - (r.known ?? items.length));
+      let filter = 'all';
+      let sortBy = shotCountTotal > 0 ? 'xg' : 'clock';
+      const draw = () => {
+        const list = (filter === 'shots' ? items.filter(x => x.shotCount > 0) : items.slice());
+        if (sortBy === 'xg') {
+          list.sort((a, b) => (b.shotCount > 0) - (a.shotCount > 0) || b.xg - a.xg || Number(b.hasGoal) - Number(a.hasGoal) || a.idx - b.idx);
+        } else {
+          list.sort((a, b) => a.idx - b.idx);
+        }
+        const bodyRows = list.map(it => {
+          let outcomeHtml = '<span class="muted">No shot</span>';
+          if (it.shotCount === 1) {
+            const s0 = it.visitShots[0];
+            const shooter = roster.get(s0.pid)?.name || 'Unknown shooter';
+            outcomeHtml = `<span class="gi-outcome-${s0.t}">${outcomes[s0.t]}</span><small>${esc(shooter)}</small>`;
+          } else if (it.shotCount > 1) {
+            const head = it.hasGoal
+              ? `<span class="gi-outcome-G">Goal</span> <span class="gi-entry-shots">(${it.shotCount} shots)</span>`
+              : `${it.shotCount} shots`;
+            const detailTxt = it.visitShots
+              .map(s => `${roster.get(s.pid)?.name || 'Unknown'} (${outcomes[s.t]})`)
+              .join(', ');
+            outcomeHtml = `${head}<small>${esc(detailTxt)}</small>`;
+          }
+          const actorHtml = it.actor
+            ? `${esc(it.actor)}${group.k === 'controlled' && it.e.kind === 'P' ? '<small>Pass</small>' : ''}`
+            : `<span class="muted">—</span>${group.k === 'controlled' && it.e.kind === 'P' ? '<small>Pass</small>' : ''}`;
+          const xgHtml = it.shotCount > 0 ? `<strong>${it.xg.toFixed(3)}</strong>` : '<span class="muted">—</span>';
+          const replayHtml = it.hasReplay
+            ? `<button type="button" class="gi-button gi-entry-play" data-entry-idx="${it.idx}">▶ Replay</button>`
+            : '<span class="muted">No replay</span>';
+          return `<tr${it.shotCount > 0 ? ' class="gi-entry-has-shot"' : ''}>
+            <td>${esc(it.clock)}</td>
+            <td>${actorHtml}</td>
+            <td class="gi-entry-outcome">${outcomeHtml}</td>
+            <td>${xgHtml}</td>
+            <td>${replayHtml}</td>
+          </tr>`;
+        }).join('');
+        const summaryParts = [
+          `${items.length} ${items.length === 1 ? 'entry' : 'entries'}`,
+          `${shotCountTotal} led to ${shotCountTotal === 1 ? 'a shot' : 'shots'}${r.known ? ` (${r.xg.toFixed(2)} xG)` : ''}`,
+        ];
+        const filterControls = shotCountTotal > 0 ? `<div class="gi-entry-pills" role="group" aria-label="Filter entries">
+          <button type="button" data-entry-filter="all" aria-pressed="${filter === 'all'}">All (${items.length})</button>
+          <button type="button" data-entry-filter="shots" aria-pressed="${filter === 'shots'}">Led to shot (${shotCountTotal})</button>
+        </div>` : '';
+        const sortControls = shotCountTotal > 0 ? `<div class="gi-entry-pills" role="group" aria-label="Sort entries">
+          <button type="button" data-entry-sort="xg" aria-pressed="${sortBy === 'xg'}">Highest xG</button>
+          <button type="button" data-entry-sort="clock" aria-pressed="${sortBy === 'clock'}">Game clock</button>
+        </div>` : '';
+        const noteHtml = unfollowed
+          ? `<p class="gi-entry-note">${unfollowed} ${unfollowed === 1 ? 'entry was' : 'entries were'} not followed to the end due to a tracking gap; shot and xG columns reflect completed visits.</p>`
+          : '';
+        panel.innerHTML = `<td colspan="8"><div class="gi-entry-detail">
+          <div class="gi-entry-head">
+            <strong>${summaryParts.join(' · ')}</strong>
+            <div class="gi-entry-controls">${filterControls}${sortControls}</div>
+          </div>
+          <div class="gi-entry-table-wrap">
+            <table class="gi-entry-table" aria-label="${esc(name)} five-on-five entries">
+              <thead><tr><th>Clock</th><th>Player</th><th>Visit shot</th><th>xG</th><th>Replay</th></tr></thead>
+              <tbody>${bodyRows}</tbody>
+            </table>
+          </div>
+          ${noteHtml}
+        </div></td>`;
+      };
+      draw();
+      panel.addEventListener('click', ev => {
+        const fBtn = ev.target.closest('[data-entry-filter]');
+        if (fBtn) { filter = fBtn.dataset.entryFilter; draw(); return; }
+        const sBtn = ev.target.closest('[data-entry-sort]');
+        if (sBtn) { sortBy = sBtn.dataset.entrySort; draw(); return; }
+        const pBtn = ev.target.closest('[data-entry-idx]');
+        if (pBtn) {
+          const it = items[Number(pBtn.dataset.entryIdx)];
+          if (!it || !it.hasReplay) return;
+          const parts = [it.clock, name, it.actor, it.shotCount > 0 ? `${it.xg.toFixed(3)} xG` : ''].filter(Boolean);
+          replay.openAtSegment(it.e.seg, it.startVt, parts.join(' · '), it.firstEid);
+        }
+      });
+    }
     const visits=table(
       ['5-on-5 entry','Shot during visit','Shot before losing possession','Entries','Followed','Got control','Goals','xG'],
       ['entry_type','entry_shots','entry_before_loss','entry_total','entry_known','entry_control','entry_goals','entry_xg'],
       sides.flatMap(s=>['controlled','dump'].map(k=>{
         const r=I.entries[s][k], name=ab(s)+(k==='dump'?' dump-in':' carry or pass');
         if (!z.observed_s) return [name,'—','—','—','—','—','—','—'];
+        const key=`${s}:${k}`;
+        const group=buildEntryGroup(s, k, r, name);
+        const canExpand=group.items.length > 0;
+        if (canExpand) entryGroups.set(key, group);
+        const firstCell=canExpand
+          ? `<button type="button" class="gi-button gi-passer gi-entry-toggle" data-entry-group="${key}" aria-expanded="false">${name}</button>`
+          : (r.examples.length ? clip(r.examples[0],name,'▶ '+name,2) : name);
         // Older game files only describe the first possession.
-        if (!r.before_loss) return [name,'—',entryRate(r),r.total,'—','—','—','—'];
-        return [r.examples.length ? clip(r.examples[0],name,'▶ '+name,2) : name,
+        if (!r.before_loss) return [firstCell,'—',entryRate(r),r.total,'—','—','—','—'];
+        return [firstCell,
           entryRate(r),entryRate(r.before_loss),r.total,r.known,r.known?r.retained:'—',
           r.known?r.goals:'—',r.known?r.xg.toFixed(2):'—'];
       })));
@@ -251,7 +387,6 @@ window.DHGameInsights = (() => {
     chances.id='biggest-chances';
     chances.className='gp-card gp-card-dhv';
     // Goalies can make the last pass too, even though the setup leaderboard lists skaters.
-    const roster=new Map([...players, ...G.goalies.map(p=>[p.player_id,p])]);
     const chanceRows=ranked.map(x=>{
       const shooter=players.get(x.pid)?.name || 'Unknown shooter';
       const clock=period(x.p)+' '+x.clk;
@@ -335,13 +470,33 @@ window.DHGameInsights = (() => {
       ${how('Which shots count here?', '<p>At five-on-five, we look back half a second from each attempt for control by the shooting team in the offensive zone. We leave out tracking gaps, conflicting shot locations and plays where the other team took control first. A rate needs at least one minute of control.</p>')}
       <h3 id="zone-entries">Which zone entries created offense?</h3>
       <p>After a carry, pass or dump-in, did the team get an unblocked shot before the puck came back out or play stopped? <strong>Winning it back in the zone counts.</strong></p>
+      <p class="gi-passer-hint">Select a row to inspect every five-on-five entry, see which visits led to shots and xG, and watch the replays.</p>
       <div class="gi-entry-results">${visits}</div>
       <p>The totals can differ. Sometimes we see the defenders take control, then lose track of the puck before it leaves the zone.</p>
       ${how('How to read the entry numbers',`<p><strong>Shot during visit</strong> follows the whole five-on-five visit. There’s no time limit. We stop at a zone exit, a whistle, a change in strength or a new entry.</p>
         <p><strong>Shot before losing possession</strong> stops sooner if the defending team controls the puck for at least 0.3 seconds. If the defenders get it first, then lose it to a forechecker who shoots, only the full visit gets credit.</p>
         <p>A goal, save or miss counts. A block alone doesn’t. Two shots on the same visit count once in the percentage, but both add to expected goals (xG).</p>
-        <p><strong>Entries</strong> includes incomplete plays. <strong>Followed</strong> counts full visits we could track to the end. <strong>Got control</strong> counts those visits where the attacking team held the puck for at least 0.3 seconds, including after winning it back. Select ▶ to replay the visit with the most xG in that row.</p>${unknown ? '<p>'+unknown+'</p>' : ''}`)}
+        <p><strong>Entries</strong> includes incomplete plays. <strong>Followed</strong> counts full visits we could track to the end. <strong>Got control</strong> counts those visits where the attacking team held the puck for at least 0.3 seconds, including after winning it back. Select any row to expand every five-on-five entry of that type with shot outcomes, xG and replays.</p>${unknown ? '<p>'+unknown+'</p>' : ''}`)}
       ${risk}`;
+
+    // Wire expandable entry tables for each 5v5 zone-entry row.
+    section.querySelectorAll('.gi-entry-toggle').forEach(toggle => {
+      const key = toggle.dataset.entryGroup;
+      const group = entryGroups.get(key);
+      if (!group) return;
+      const row = toggle.closest('tr');
+      const panel = document.createElement('tr');
+      panel.hidden = true;
+      panel.id = `gi-entries-${key.replace(':', '-')}`;
+      panel.className = 'gi-entry-panel';
+      row.after(panel);
+      toggle.setAttribute('aria-controls', panel.id);
+      toggle.addEventListener('click', () => {
+        if (!panel.hasChildNodes()) renderEntryPanel(panel, group);
+        panel.hidden = !panel.hidden;
+        toggle.setAttribute('aria-expanded', String(!panel.hidden));
+      });
+    });
 
     // Reorder the original rows so the replay actions stay with their players.
     const tables = sides.map(s=>{
