@@ -469,6 +469,62 @@
   let dsLastDvrDrawMs = 0;
   let dsRecTimer = 0;
   let dsRecStartMs = 0;
+  let dsLocalVideoUrl = null;
+  let dsLocalVideoGameId = null;
+  let dsPendingSeek = null;
+  let dsVideoOffsetSec = 0;
+  let dsCurrentSegV0 = 0;
+
+  function dsSeekRecording(relT) {
+    const videoWrap = document.getElementById('ds-video-wrap');
+    const videoEl = document.getElementById('ds-video');
+    if (!videoWrap || videoWrap.hidden || !videoEl || !videoEl.getAttribute('src')) return;
+    const target = Math.max(0, dsCurrentSegV0 + relT + dsVideoOffsetSec);
+    dsPendingSeek = target;
+    if (videoEl.readyState >= 1) videoEl.currentTime = target;
+  }
+
+  function dsPlayRecording() {
+    const dlg = document.getElementById('ds-replay-dialog');
+    const videoWrap = document.getElementById('ds-video-wrap');
+    const videoEl = document.getElementById('ds-video');
+    const speedSel = document.getElementById('ds-speed-select');
+    const playBtn = document.getElementById('ds-play-btn');
+    if (!videoWrap || videoWrap.hidden || !dlg.open || !videoEl || videoEl.readyState < 1) return;
+    videoEl.playbackRate = Math.min(4, Math.max(0.25, Number(speedSel.value) || 1));
+    videoEl.play().catch((err) => {
+      if (err.name === 'AbortError' || videoWrap.hidden) return;
+      rinkPlayer?.pause();
+      if (playBtn) playBtn.textContent = '▶ Play';
+    });
+  }
+
+  function dsPauseRecording() {
+    const videoEl = document.getElementById('ds-video');
+    if (videoEl && !videoEl.paused) videoEl.pause();
+  }
+
+  function dsDetachRecording() {
+    const videoWrap = document.getElementById('ds-video-wrap');
+    const videoEl = document.getElementById('ds-video');
+    const pair = document.getElementById('ds-pair');
+    const toggleBtn = document.getElementById('ds-video-toggle');
+    const soundBtn = document.getElementById('ds-video-sound');
+    const fileInput = document.getElementById('ds-video-file');
+    dsPauseRecording();
+    if (dsLocalVideoUrl) { URL.revokeObjectURL(dsLocalVideoUrl); dsLocalVideoUrl = null; }
+    dsLocalVideoGameId = null;
+    dsPendingSeek = null;
+    dsVideoOffsetSec = 0;
+    const offEl = document.getElementById('ds-offset-val');
+    if (offEl) offEl.textContent = '0.0s';
+    if (videoEl) { videoEl.removeAttribute('src'); videoEl.load(); }
+    if (videoWrap) videoWrap.hidden = true;
+    if (pair) pair.classList.remove('synced');
+    if (toggleBtn) toggleBtn.hidden = true;
+    if (soundBtn) soundBtn.hidden = true;
+    if (fileInput) fileInput.value = '';
+  }
 
   function dsClearTransition() {
     if (dsTransitionTimer) { clearTimeout(dsTransitionTimer); dsTransitionTimer = 0; }
@@ -728,6 +784,124 @@
     const dvrTip = document.getElementById('ds-dvr-tip');
     const lineupA = document.getElementById('ds-lineup-a');
     const lineupH = document.getElementById('ds-lineup-h');
+    const stageEl = document.getElementById('ds-stage');
+    const pairEl = document.getElementById('ds-pair');
+    const videoWrap = document.getElementById('ds-video-wrap');
+    const videoEl = document.getElementById('ds-video');
+    const videoToggleBtn = document.getElementById('ds-video-toggle');
+    const videoSoundBtn = document.getElementById('ds-video-sound');
+    const videoFileInput = document.getElementById('ds-video-file');
+    const expandBtn = document.getElementById('ds-fullscreen');
+    const offsetValEl = document.getElementById('ds-offset-val');
+
+    videoEl.controls = false;
+    videoEl.muted = true;
+    let dsHideTimer = 0;
+    function revealVideoControls() {
+      clearTimeout(dsHideTimer);
+      stageEl.classList.remove('fr-idle');
+      if (stageEl.classList.contains('fr-expanded') && !videoEl.paused) {
+        dsHideTimer = setTimeout(() => stageEl.classList.add('fr-idle'), 2600);
+      }
+    }
+    function setVideoExpanded(on) {
+      stageEl.classList.toggle('fr-expanded', on);
+      expandBtn.textContent = on ? '⛶ Exit fullscreen' : '⛶ Fullscreen';
+      expandBtn.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen video');
+      expandBtn.setAttribute('aria-pressed', String(on));
+      if (on) stageEl.querySelector('.gp-replay-bar').append(videoSoundBtn);
+      else {
+        videoToggleBtn.after(videoSoundBtn);
+        if (dlg.open) { rinkPlayer?.resize(); dsDrawDvr(); }
+      }
+      revealVideoControls();
+    }
+    function exitVideoFullscreen() {
+      if (document.fullscreenElement === stageEl) document.exitFullscreen().catch(() => {});
+      setVideoExpanded(false);
+    }
+    function showRecording(on) {
+      if (!on && stageEl.classList.contains('fr-expanded')) exitVideoFullscreen();
+      videoWrap.hidden = videoSoundBtn.hidden = !on;
+      pairEl.classList.toggle('synced', on);
+      videoToggleBtn.textContent = on ? 'XY only' : 'Video + XY';
+      if (dlg.open) { rinkPlayer?.resize(); dsDrawDvr(); }
+      if (!on) videoEl.pause();
+      else if (dlg.open) {
+        dsSeekRecording(rinkPlayer ? rinkPlayer.getTime() : 0);
+        if (rinkPlayer && rinkPlayer.isPlaying()) dsPlayRecording();
+      }
+    }
+
+    videoToggleBtn.onclick = () => showRecording(videoWrap.hidden);
+    videoSoundBtn.onclick = () => {
+      videoEl.muted = !videoEl.muted;
+      videoSoundBtn.textContent = videoEl.muted ? 'Unmute' : 'Mute';
+    };
+    expandBtn.onclick = async () => {
+      if (stageEl.classList.contains('fr-expanded')) return exitVideoFullscreen();
+      setVideoExpanded(true);
+      if (document.fullscreenEnabled && stageEl.requestFullscreen) {
+        try { await stageEl.requestFullscreen(); } catch { /* viewport fallback */ }
+      }
+    };
+    document.addEventListener('fullscreenchange', () => {
+      if (document.fullscreenElement !== stageEl && stageEl.classList.contains('fr-expanded')) setVideoExpanded(false);
+    });
+    dlg.addEventListener('cancel', (ev) => {
+      if (stageEl.classList.contains('fr-expanded')) { ev.preventDefault(); exitVideoFullscreen(); }
+    });
+    stageEl.addEventListener('pointermove', revealVideoControls);
+    stageEl.addEventListener('focusin', revealVideoControls);
+    videoEl.addEventListener('playing', revealVideoControls);
+    videoEl.addEventListener('pause', revealVideoControls);
+    videoEl.addEventListener('seeked', () => {
+      if (dsPendingSeek != null && !videoEl.seeking) dsPendingSeek = null;
+    });
+    videoEl.onclick = () => {
+      if (stageEl.classList.contains('fr-idle')) revealVideoControls();
+      else playBtn.click();
+    };
+    videoEl.onloadedmetadata = () => {
+      if (!dlg.open) return;
+      if (dsPendingSeek != null) videoEl.currentTime = dsPendingSeek;
+      else dsSeekRecording(rinkPlayer ? rinkPlayer.getTime() : 0);
+      if (rinkPlayer && rinkPlayer.isPlaying()) dsPlayRecording();
+    };
+    videoEl.onerror = () => {
+      showRecording(false);
+      videoToggleBtn.hidden = true;
+      document.getElementById('ds-dlg-status-text').textContent = 'Could not decode that video file. 2D XY replay is still active.';
+    };
+    videoFileInput.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (dsLocalVideoUrl) URL.revokeObjectURL(dsLocalVideoUrl);
+      dsLocalVideoUrl = URL.createObjectURL(f);
+      dsLocalVideoGameId = replayState ? String(replayState.game.game_id) : null;
+      dsPendingSeek = null;
+      videoToggleBtn.hidden = false;
+      videoEl.preload = 'metadata';
+      videoEl.src = dsLocalVideoUrl;
+      showRecording(true);
+    });
+
+    const updateOffsetLabel = () => {
+      const sign = dsVideoOffsetSec > 0 ? '+' : '';
+      offsetValEl.textContent = `${sign}${dsVideoOffsetSec.toFixed(1)}s`;
+    };
+    document.querySelectorAll('#ds-video-offset-bar [data-nudge]').forEach((btn) => {
+      btn.onclick = () => {
+        dsVideoOffsetSec = Math.round((dsVideoOffsetSec + Number(btn.dataset.nudge)) * 10) / 10;
+        updateOffsetLabel();
+        dsSeekRecording(rinkPlayer ? rinkPlayer.getTime() : 0);
+      };
+    });
+    document.getElementById('ds-offset-reset').onclick = () => {
+      dsVideoOffsetSec = 0;
+      updateOffsetLabel();
+      dsSeekRecording(rinkPlayer ? rinkPlayer.getTime() : 0);
+    };
 
     rinkPlayer = window.DHRinkReplay.create(canvas, {
       names: true,
@@ -742,6 +916,10 @@
       flip: false,
       lockTeam: null,
       loopSegment: false,
+      readClock: () => videoWrap.hidden ? null :
+        (dsPendingSeek != null || videoEl.seeking || videoEl.readyState < 2
+          ? rinkPlayer.getTime() : (videoEl.currentTime - dsCurrentSegV0 - dsVideoOffsetSec)),
+      seekClock: dsSeekRecording,
     });
 
     rinkPlayer.onTime((t, dur) => {
@@ -807,23 +985,45 @@
     playBtn.onclick = () => {
       if (!replayState) return;
       dsClearTransition();
-      if (rinkPlayer.isPlaying()) { rinkPlayer.pause(); playBtn.textContent = '▶ Play'; }
-      else { rinkPlayer.play(); playBtn.textContent = '⏸ Pause'; }
+      if (rinkPlayer.isPlaying()) {
+        rinkPlayer.pause(); playBtn.textContent = '▶ Play';
+        dsPauseRecording();
+      } else {
+        rinkPlayer.play(); playBtn.textContent = '⏸ Pause';
+        dsSeekRecording(rinkPlayer.getTime());
+        dsPlayRecording();
+      }
     };
     document.getElementById('ds-replay-btn').onclick = () => {
       if (!replayState) return;
       dsClearTransition();
       rinkPlayer.setTime(0);
+      dsSeekRecording(0);
       rinkPlayer.play();
+      dsPlayRecording();
       playBtn.textContent = '⏸ Pause';
     };
-    document.getElementById('ds-back-btn').onclick = () => { if (replayState) rinkPlayer.setTime(rinkPlayer.getTime() - 1); };
-    document.getElementById('ds-ahead-btn').onclick = () => { if (replayState) rinkPlayer.setTime(rinkPlayer.getTime() + 1); };
-    speedSel.onchange = () => { rinkPlayer.setSpeed(Number(speedSel.value) || 1); };
+    document.getElementById('ds-back-btn').onclick = () => {
+      if (!replayState) return;
+      rinkPlayer.setTime(rinkPlayer.getTime() - 1);
+      dsSeekRecording(rinkPlayer.getTime());
+    };
+    document.getElementById('ds-ahead-btn').onclick = () => {
+      if (!replayState) return;
+      rinkPlayer.setTime(rinkPlayer.getTime() + 1);
+      dsSeekRecording(rinkPlayer.getTime());
+    };
+    speedSel.onchange = () => {
+      const rate = Number(speedSel.value) || 1;
+      rinkPlayer.setSpeed(rate);
+      if (videoEl) videoEl.playbackRate = Math.min(4, Math.max(0.25, rate));
+      revealVideoControls();
+    };
     scrub.oninput = () => {
       if (!replayState) return;
       dsClearTransition();
       rinkPlayer.setTime(Number(scrub.value));
+      dsSeekRecording(rinkPlayer.getTime());
     };
 
     contBtn.onclick = () => {
@@ -973,9 +1173,13 @@
       if (e.key === ' ' || e.key.toLowerCase() === 'k') {
         e.preventDefault(); playBtn.click();
       } else if (e.key === 'ArrowLeft') {
-        e.preventDefault(); rinkPlayer.setTime(rinkPlayer.getTime() - (rinkPlayer.isPlaying() ? 2.0 : 0.1));
+        e.preventDefault();
+        rinkPlayer.setTime(rinkPlayer.getTime() - (rinkPlayer.isPlaying() ? 2.0 : 0.1));
+        dsSeekRecording(rinkPlayer.getTime());
       } else if (e.key === 'ArrowRight') {
-        e.preventDefault(); rinkPlayer.setTime(rinkPlayer.getTime() + (rinkPlayer.isPlaying() ? 2.0 : 0.1));
+        e.preventDefault();
+        rinkPlayer.setTime(rinkPlayer.getTime() + (rinkPlayer.isPlaying() ? 2.0 : 0.1));
+        dsSeekRecording(rinkPlayer.getTime());
       } else if (e.key === '[') {
         e.preventDefault();
         if (replayState.condensedActive) dsPlayCondensedAt(replayState.condensedIdx - 1);
@@ -993,6 +1197,8 @@
       } else if (e.key.toLowerCase() === 'b') {
         const cb = document.getElementById('ds-chk-bug');
         cb.checked = !cb.checked; rinkPlayer.setOption('bug', cb.checked);
+      } else if (e.key.toLowerCase() === 'm' && !videoWrap.hidden) {
+        videoSoundBtn.click();
       } else if (e.key === '?') {
         helpBtn.click();
       }
@@ -1009,6 +1215,9 @@
 
     initDatasetReplayControls();
     dsClearTransition();
+    if (dsLocalVideoGameId && dsLocalVideoGameId !== String(g.game_id)) {
+      dsDetachRecording();
+    }
 
     const dlg = document.getElementById('ds-replay-dialog');
     const titleEl = document.getElementById('ds-dlg-title');
@@ -1029,6 +1238,7 @@
     orientSel.options[3].textContent = `Lock ${g.home} →`;
 
     rinkPlayer.pause();
+    dsPauseRecording();
     playBtn.textContent = '▶ Play';
     titleEl.textContent = `${g.away} @ ${g.home} · ${g.game_id}`;
     statusEl.textContent = 'Loading game metadata & segments…';
@@ -1360,6 +1570,7 @@
     segSel.value = String(segIdx);
 
     rinkPlayer.pause();
+    dsPauseRecording();
     playBtn.textContent = '▶ Play';
 
     if (!st.segCache[seg.segment]) {
@@ -1402,6 +1613,7 @@
 
     playBtn.disabled = scrub.disabled = false;
     st.currentSeg = seg;
+    dsCurrentSegV0 = cached.v0;
     const dur = cached.replay.frames.length ? cached.replay.frames[cached.replay.frames.length - 1][0] / 100.0 : 0;
     scrub.max = dur.toFixed(2);
     rinkPlayer.setOption('loopSegment', !dsContinuous && !st.condensedActive);
@@ -1420,6 +1632,7 @@
     const rel = offset >= dur ? Math.max(0, dur - 4) : offset;
     scrub.value = rel.toFixed(2);
     rinkPlayer.setTime(rel);
+    dsSeekRecording(rel);
     st.currentGameSec = dsComputeGameSec(st, rel);
     dsDrawDvr();
 
@@ -1431,6 +1644,7 @@
 
     statusEl.textContent = `Segment ${seg.segment} of ${st.segments.length} (${cached.rows.toLocaleString()} rows · ${cached.ms} ms via Parquet Range read)`;
     if (dur > 0) {
+      dsPlayRecording();
       rinkPlayer.play();
       playBtn.textContent = '⏸ Pause';
     }
@@ -1513,6 +1727,11 @@
     document.getElementById('ds-dlg-close').onclick = () => dialog.close();
     dialog.onclose = () => {
       dsClearTransition();
+      dsPauseRecording();
+      if (document.fullscreenElement === document.getElementById('ds-stage')) {
+        document.exitFullscreen().catch(() => {});
+      }
+      document.getElementById('ds-stage')?.classList.remove('fr-expanded');
       if (rinkPlayer?.isRecording()) rinkPlayer.stopRecording();
       ++replayRequest;
       replayState = null;

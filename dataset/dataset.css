@@ -717,3 +717,52 @@ dialog#ds-replay-dialog::backdrop {
 .ds-transport-bar .gp-btn {
   padding: 0.34rem 0.65rem;
 }
+
+dialog#ds-replay-dialog:has(.synced) {
+  width: min(1600px, 98vw);
+}
+
+.ds-fullscreen-btn {
+  position: absolute;
+  right: 0.45rem;
+  top: 0.45rem;
+  min-height: 34px;
+  color: #fff;
+  background: rgba(5, 12, 24, 0.82);
+  border-color: rgba(255, 255, 255, 0.35);
+  font-size: 0.78rem;
+}
+
+.ds-video-offset {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+  padding: 0.28rem 0.45rem;
+  border-radius: 0.42rem;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 0.74rem;
+}
+
+.ds-video-offset .gp-btn {
+  padding: 0.16rem 0.42rem;
+  font-size: 0.72rem;
+}
+
+.fr-expanded .ds-dlg-canvas-wrap,
+.fr-expanded .ds-video-offset,
+.fr-expanded #ds-time-label {
+  display: none !important;
+}
+
+.fr-expanded .ds-fullscreen-btn {
+  top: max(0.6rem, env(safe-area-inset-top));
+  right: max(0.6rem, env(safe-area-inset-right));
+}
+
+.fr-expanded.fr-idle .ds-fullscreen-btn:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
