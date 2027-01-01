@@ -705,13 +705,29 @@ th[data-stat] {
   color: var(--dhv);
   margin-bottom: 0.15rem;
 }
-.gp-stars-row {
+.gp-stars-block {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 0.5rem;
   margin-top: 0.8rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);
+}
+.gp-stars-row {
+  display: grid;
+  grid-template-columns: 7.4rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+.gp-stars-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.gp-stars-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
 }
 .gp-star-chip {
   background: rgba(251, 191, 36, 0.1);
@@ -721,6 +737,24 @@ th[data-stat] {
   font-weight: 600;
   padding: 0.28rem 0.6rem;
   border-radius: 0.4rem;
+  line-height: 1.25;
+}
+.gp-star-chip-official {
+  background: rgba(148, 163, 184, 0.11);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #e2e8f0;
+}
+.gp-star-chip-official .gp-star-rank {
+  color: #fbbf24;
+}
+.gp-star-team {
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 600;
+  margin-left: 0.15rem;
+}
+@media (max-width: 560px) {
+  .gp-stars-row { grid-template-columns: 1fr; }
 }
 
 /* Tabs */

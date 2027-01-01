@@ -202,7 +202,8 @@
                         <p class="dhv-video-caption">45-second walkthrough: broadcast video → solved 3D camera &amp; rink wireframe → skater GroundPoint &amp; identity → hidden-puck belief &amp; 3D airborne trajectory → pure video-free tactical data.</p>
 
                         <div class="dhv-cta-row">
-                            <a href="../dataset/" class="dhv-btn dhv-btn-primary">Explore the 77-Game Dataset</a>
+                            <a href="../dataset/" class="dhv-btn dhv-btn-primary" id="dhv-dataset-cta">Explore the Dataset</a>
+                            <a href="../games/" class="dhv-btn dhv-btn-secondary">Game Stats Pages</a>
                             <a href="../metrics/" class="dhv-btn dhv-btn-secondary">Accuracy &amp; Benchmarks</a>
                             <a href="https://github.com/marcsto/deephockeyvision" class="dhv-btn dhv-btn-secondary">Code on GitHub</a>
                             <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games" class="dhv-btn dhv-btn-secondary">Hugging Face Dataset</a>
@@ -281,7 +282,7 @@
 
                         <h3>4. Turning trajectories into hockey events</h3>
 
-                        <p>Finally, <strong>DeepHockeyVision-Analytics</strong> combines continuous 10 Hz ownership, player coordinates, puck tracks, and clock sync into hockey-meaningful events and summaries—individual player and team possession time, controlled carries versus dump-in zone entries, zone exits, cross-ice royal-road passes, pre-shot pass geometry, defensive density, and goalie positioning—all exported into a clean Parquet bundle.</p>
+                        <p>Finally, <strong>DeepHockeyVision-Analytics</strong> combines continuous 10 Hz ownership, player coordinates, puck tracks, and clock sync into hockey-meaningful events and summaries—individual player and team possession time, controlled carries versus dump-in zone entries, zone exits, cross-ice royal-road passes, pre-shot pass geometry, defensive density, and goalie positioning—all exported into a clean Parquet bundle. Every tracked game also gets its own <a href="../games/">interactive game stats page on Deep Hockey</a> with possession and momentum charts, tactical rink maps, player and line tables, and click-to-replay 2D clips—plus rolling <a href="../teams/">team season reports</a>.</p>
 
                         <figure>
                             <img src="images/deephockeyvision/demo_analytics.jpg" width="1280" height="720" class="article-image" loading="lazy" alt="DeepHockeyVision full pipeline telemetry overlay showing possession, passes, zone entries, a 2D rink radar, and 3D puck height.">
@@ -341,9 +342,9 @@
 
                         <h3>1. Explore the open dataset (no GPU, no video required)</h3>
 
-                        <p>If you just want to explore plays or analyze data right now, you don’t need a GPU or any video files. You can browse all <strong>77 seed games</strong> and stream 2D rink replays right in your browser in the <a href="../dataset/">Interactive Dataset Explorer</a>. You can also read the <a href="../games/">game reports</a>, compare <a href="../teams/">team reports</a>, or download compact (~18–25 MB) Parquet bundles directly from <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games">Hugging Face</a>.</p>
+                        <p>If you just want to explore plays or analyze data right now, you don’t need a GPU or any video files. You can browse the <a href="../games/">per-game stats pages</a>, compare <a href="../teams/">team season reports</a>, stream 2D rink replays right in your browser in the <a href="../dataset/">Interactive Dataset Explorer</a>, or download compact (~18–25 MB) Parquet bundles directly from <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games">Hugging Face</a>.</p>
 
-                        <p>Of the 77 games, 76 passed the tracking accuracy checks. One scoreless game decided in a shootout has no regulation or overtime goals to check, so it is marked <strong>partial</strong>. The 32 games processed with the newer pipeline include estimates of puck height (<code>z_ft</code>). In the other 45, that field is empty.</p>
+                        <p>Of the 77 launch games, 76 passed the tracking accuracy checks. One scoreless game decided in a shootout has no regulation or overtime goals to check, so it is marked <strong>partial</strong>. The 32 games processed with the newer pipeline include estimates of puck height (<code>z_ft</code>). In the other 45, that field is empty.</p>
 
                         <pre class="dhv-code"><code>git clone https://github.com/marcsto/deephockeyvision.git
 cd deephockeyvision
@@ -401,6 +402,8 @@ deephockeyvision hub submit --repo marcsto/deephockeyvision-games \
                             <li><strong>Open Game Dataset (CC BY 4.0):</strong> <a href="https://huggingface.co/datasets/marcsto/deephockeyvision-games">Browse the games on Hugging Face</a></li>
                             <li><strong>Model Weights (Apache-2.0):</strong> <a href="https://huggingface.co/marcsto/deephockeyvision-models">Download the weights on Hugging Face</a></li>
                             <li><strong>Interactive Dataset Explorer:</strong> <a href="../dataset/">deephockey.com/dataset/</a></li>
+                            <li><strong>Per-Game Stats Pages:</strong> <a href="../games/">deephockey.com/games/</a> (possession, tactical rink maps, player tables &amp; 2D replays)</li>
+                            <li><strong>Team Season Reports:</strong> <a href="../teams/">deephockey.com/teams/</a></li>
                             <li><strong>Full Accuracy Benchmarks:</strong> <a href="../metrics/">deephockey.com/metrics/</a></li>
                             <li><strong>YouTube Channel (Long-Form &amp; Shorts):</strong> <a href="https://www.youtube.com/@DeeperHockey/shorts">youtube.com/@DeeperHockey</a></li>
                             <li><strong>X / Twitter:</strong> Follow updates at <a href="https://x.com/marcsto">@marcsto</a></li>
@@ -414,5 +417,20 @@ deephockeyvision hub submit --repo marcsto/deephockeyvision-games \
         <footer id="main-footer" class="site-footer"></footer>
     </div>
     <script src="../js/main.js"></script>
+    <script>
+        (function () {
+            const cta = document.getElementById('dhv-dataset-cta');
+            if (!cta) return;
+            fetch('https://huggingface.co/datasets/marcsto/deephockeyvision-games/resolve/main/catalog.json')
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data) => {
+                    const count = data && data.games ? Object.keys(data.games).length : 0;
+                    if (count > 0) {
+                        cta.textContent = `Explore the ${count.toLocaleString()}-Game Dataset`;
+                    }
+                })
+                .catch(() => {});
+        })();
+    </script>
 </body>
 </html>

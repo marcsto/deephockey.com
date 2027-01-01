@@ -212,6 +212,7 @@
 
     const pillCls = (v) => (v > 0.15 ? 'gp-pos' : v < -0.15 ? 'gp-neg' : '');
     const stars = (st.three_stars || []).slice(0, 3);
+    const officialStars = (st.official_three_stars || []).slice(0, 3);
     const minGp = (CTX && CTX.min_gp_for_delta) || 3;
 
     // Helper: season game-rank badge from CTX.game_distributions (e.g. "3rd-most of 34 tracked games")
@@ -291,6 +292,26 @@
       ? `Goal-Margin Ledger (Tied ${aScore}–${hScore})`
       : `Goal-Margin Ledger (${esc(winAb)} ${fmtSigned(Math.abs(scoreDiff), 0)})`;
 
+    const skaterById = new Map((G.skaters || []).map((r) => [String(r.player_id), r]));
+    const goalieById = new Map((G.goalies || []).map((r) => [String(r.player_id), r]));
+    const starTitle = (s) => {
+      const pid = s.player_id != null ? String(s.player_id) : '';
+      const sk = pid ? skaterById.get(pid) : null;
+      const gl = pid ? goalieById.get(pid) : null;
+      const head = `${s.name}${s.team ? ` (${s.team}${s.pos ? ` · ${s.pos}` : ''})` : ''}`;
+      if (sk) {
+        const gsTxt = sk.gs != null ? ` · GS ${Number(sk.gs).toFixed(2)}` : '';
+        return `${head} — ${sk.g || 0}G, ${sk.a || 0}A, ${sk.pts || 0}P, ${sk.sog || 0} SOG${gsTxt}`;
+      }
+      if (gl && gl.sa != null) {
+        const sv = Math.max(0, Number(gl.sa) - Number(gl.ga || 0));
+        const svPct = gl.sv_pct != null ? ` (${Number(gl.sv_pct).toFixed(3)})` : '';
+        const soTxt = Number(gl.ga || 0) === 0 && Number(gl.sa) > 0 ? ', SO' : '';
+        return `${head} — ${sv}/${gl.sa} SV${svPct}${soTxt}`;
+      }
+      return head;
+    };
+
     mount.innerHTML = `
       <div class="gp-ledger-box">
         <h3>${ledgerHeading}</h3>
@@ -319,10 +340,22 @@
               </tr>`).join('')}
           </tbody>
         </table>
-        ${stars.length ? `
-          <div class="gp-stars-row">
-            <span class="muted" style="font-size:0.78rem; align-self:center;" data-stat="gs">Game Score Stars:</span>
-            ${stars.map((s, i) => `<span class="gp-star-chip">★${i + 1} ${esc(s.name)} (${Number(s.score).toFixed(2)})</span>`).join('')}
+        ${(stars.length || officialStars.length) ? `
+          <div class="gp-stars-block">
+            ${stars.length ? `
+              <div class="gp-stars-row">
+                <span class="gp-stars-label" data-stat="gs">Game Score Stars:</span>
+                <div class="gp-stars-chips">
+                  ${stars.map((s, i) => `<span class="gp-star-chip" title="${esc(starTitle(s))}"><span class="gp-star-rank">★${i + 1}</span> ${esc(s.name)} (${Number(s.score).toFixed(2)})</span>`).join('')}
+                </div>
+              </div>` : ''}
+            ${officialStars.length ? `
+              <div class="gp-stars-row">
+                <span class="gp-stars-label" data-stat="nhl_three_stars">NHL 3 Stars:</span>
+                <div class="gp-stars-chips">
+                  ${officialStars.map((s, i) => `<span class="gp-star-chip gp-star-chip-official" title="${esc(starTitle(s))}"><span class="gp-star-rank">★${s.star || (i + 1)}</span> ${esc(s.name)}${s.team ? ` <span class="gp-star-team">${esc(s.team)}</span>` : ''}</span>`).join('')}
+                </div>
+              </div>` : ''}
           </div>` : ''}
       </div>
       <div class="gp-callouts-box">

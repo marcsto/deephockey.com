@@ -1007,6 +1007,14 @@ window.DHStatGlossary = (() => {
       desc: 'Classic single-game summary metric combining goals, primary/secondary assists, shots on goal, blocks, penalties drawn/taken, faceoffs, and 5v5 on-ice shot attempts (Corsi) and goals for/against. Roughly 0.7 = average game; 2.0+ = dominant game.',
       cue: 'Higher is better',
     },
+    nhl_three_stars: {
+      title: 'Official NHL 3 Stars',
+      short: 'NHL 3 Stars',
+      source: 'nhl',
+      cat: 'standard',
+      desc: 'The official Three Stars of the Game selected by arena media and recorded in the NHL Official Game Summary.',
+      cue: 'Compare against Game Score Stars to see where box-score narratives and all-around impact agree or diverge',
+    },
     pim: {
       title:'Penalty minutes', short:'PIM', source:'nhl', cat:'standard',
       desc:'Team penalty minutes including bench penalties. If the NHL summary is missing, minutes come from play-by-play.',
