@@ -457,12 +457,26 @@
 }
 
 .ds-matchup {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.45rem;
   font-weight: 700;
   color: #f8fafc;
   white-space: nowrap;
+}
+
+.ds-matchup-link {
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.ds-matchup-link:hover {
+  color: #93c5fd;
+}
+
+.ds-matchup-link:hover .ds-matchup-team {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .ds-matchup img {
@@ -586,6 +600,17 @@
 
 .ds-btn.dhv:hover {
   background: rgba(34, 211, 238, 0.26);
+}
+
+.ds-btn.stats {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.42);
+}
+
+.ds-btn.stats:hover {
+  background: rgba(59, 130, 246, 0.28);
+  color: #dbeafe;
 }
 
 .ds-empty {

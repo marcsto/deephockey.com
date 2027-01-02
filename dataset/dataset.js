@@ -326,15 +326,24 @@
           ? `${v.goals_checked}/${v.goals_total ?? v.goals_checked} goals checked`
           : 'Stage-1 structural pass';
       const cliCmd = `python -m deephockeyvision hub download --repo ${hfRepo} --game-id ${g.game_id} --out ./games${g.verification_status !== 'verified' ? ' --allow-unverified' : ''}`;
-      return `<tr>
-        <td>
-          <div class="ds-matchup">
+      const statsPath = gameStatsPath(g.game_id);
+      const matchupInner = `
             <img src="${logoUrl(g.away)}" alt="${esc(g.away)}" onerror="this.style.display='none'">
-            <span>${esc(g.away)}</span>
+            <span class="ds-matchup-team">${esc(g.away)}</span>
             <span style="color:#64748b;font-weight:400">@</span>
             <img src="${logoUrl(g.home)}" alt="${esc(g.home)}" onerror="this.style.display='none'">
-            <span>${esc(g.home)}</span>
-          </div>
+            <span class="ds-matchup-team">${esc(g.home)}</span>`;
+      const matchupHtml = statsPath
+        ? `<a class="ds-matchup ds-matchup-link" href="${esc(statsPath)}" title="Open Deep Hockey game stats page">${matchupInner}
+          </a>`
+        : `<div class="ds-matchup">${matchupInner}
+          </div>`;
+      const statsBtnHtml = statsPath
+        ? `\n            <a class="ds-btn stats" href="${esc(statsPath)}" title="Open Deep Hockey game stats page">Game Stats</a>`
+        : '';
+      return `<tr>
+        <td>
+          ${matchupHtml}
           <div class="ds-subline">${esc(g.game_id)} · ${esc(g.season)} · v${esc(run.schema_version || '?')} · ${fmtBytes(run.bytes)}</div>
         </td>
         <td>
@@ -352,7 +361,7 @@
         </td>
         <td>
           <div class="ds-actions">
-            <button type="button" class="ds-btn dhv" data-watch="${esc(g.game_id)}">▶ 2D Rink</button>
+            <button type="button" class="ds-btn dhv" data-watch="${esc(g.game_id)}">▶ 2D Rink</button>${statsBtnHtml}
             <button type="button" class="ds-btn secondary" data-copy-cli="${esc(cliCmd)}">Copy CLI</button>
           </div>
         </td>
@@ -389,19 +398,32 @@
   }
 
   let gamesIndexById = null;
+  let gamesIndexPromise = null;
   async function ensureGamesIndex() {
     if (gamesIndexById) return gamesIndexById;
-    gamesIndexById = {};
-    try {
-      const res = await fetch('/games/data/games_index.json');
-      if (res.ok) {
-        const list = await res.json();
-        for (const item of list || []) {
-          if (item && item.game_id) gamesIndexById[String(item.game_id)] = item;
+    if (gamesIndexPromise) return gamesIndexPromise;
+    gamesIndexPromise = (async () => {
+      const map = {};
+      try {
+        const res = await fetch('/games/data/games_index.json');
+        if (res.ok) {
+          const raw = await res.json();
+          const list = Array.isArray(raw) ? raw : (raw && raw.games) || [];
+          for (const item of list) {
+            if (item && item.game_id) map[String(item.game_id)] = item;
+          }
         }
-      }
-    } catch (_e) { /* optional enrichment */ }
-    return gamesIndexById;
+      } catch (_e) { /* optional enrichment */ }
+      gamesIndexById = map;
+      return gamesIndexById;
+    })();
+    return gamesIndexPromise;
+  }
+
+  function gameStatsPath(gameId) {
+    const entry = gamesIndexById && gamesIndexById[String(gameId)];
+    const p = entry && typeof entry.path === 'string' ? entry.path.trim() : '';
+    return p.startsWith('/games/') ? p : '';
   }
 
   function buildFallbackGameState(g, roster) {
@@ -1657,7 +1679,10 @@
     const statusEl = document.getElementById('ds-load-status');
     statusEl.textContent = `Loading catalog from ${hfRepo}…`;
     try {
-      const response = await fetch(`${datasetBase}/catalog.json`);
+      const [response] = await Promise.all([
+        fetch(`${datasetBase}/catalog.json`),
+        ensureGamesIndex(),
+      ]);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       catalog = await response.json();
       cachedGames = Object.values(catalog.games || {});
